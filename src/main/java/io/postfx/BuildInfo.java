@@ -61,6 +61,11 @@ public final class BuildInfo {
 
     /** The closest release tag reachable from the commit, e.g. "v0.8.1"; empty when there is none. */
     public static String tag() {
+        // a release tag on the commit itself wins: a CI checkout of a tag may turn it into a lightweight tag, which
+        // "closest tag" (git describe) can skip
+        for (String t : tagsAtCommit()) {
+            if (t.matches("[vV][0-9].*")) return t;
+        }
         return get(GIT, "git.closest.tag.name", "");
     }
 
@@ -72,6 +77,7 @@ public final class BuildInfo {
 
     /** Commits between the closest tag and this build; -1 when unknown. */
     public static int commitsSinceTag() {
+        if (tagsAtCommit().contains(tag())) return 0;
         try {
             return Integer.parseInt(get(GIT, "git.closest.tag.commit.count", "-1"));
         } catch (NumberFormatException e) {

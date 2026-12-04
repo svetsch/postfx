@@ -212,6 +212,10 @@
                             <failOnNoGitDirectory>false</failOnNoGitDirectory>
                             <failOnUnableToExtractRepoInfo>false</failOnUnableToExtractRepoInfo>
                             <dateFormat>yyyy-MM-dd HH:mm:ss Z</dateFormat>
+                            <!-- also lightweight tags: a CI checkout of a release tag can turn it into one -->
+                            <gitDescribe>
+                                <tags>true</tags>
+                            </gitDescribe>
                             <includeOnlyProperties>
                                 <includeOnlyProperty>^git.commit.id$</includeOnlyProperty>
                                 <includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
