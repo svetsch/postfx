@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.1
+- Fix: the divider between the request and the response can be dragged again (it had become 0 px high in 0.7.0); split pane dividers have a wider grab area, a resize cursor and are highlighted on hover
+
 ## 0.8.0
 - **Proxies**: several named proxy configurations (host, port, user name / password for Basic proxy authentication, "No proxy for" list with wildcards), switched from the new **⇄** toolbar button or **Settings › Proxies…**, with a **Test** button; "No proxy" and "System proxy" (default: the operating system proxy). Command line: `--proxy [user:password@]host:port`, `--proxy-bypass`, `--no-proxy`
 - **Response preview** for images (PNG, JPEG, GIF, BMP, TIFF) and PDF documents (page navigation, zoom, fit, Ctrl + mouse wheel), detected from the Content-Type or the first bytes; **Open externally** opens any response in the system viewer; **Save…** suggests the right file extension
