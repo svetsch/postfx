@@ -62,6 +62,10 @@ public class RequestEditor extends BorderPane {
     private final TextField url = new TextField();
     private final Label resolved = new Label();
     private final Label breadcrumb = new Label();
+    /** Saved / saving / not in a collection, next to the Save button. */
+    private final Label saveInfo = new Label();
+    private final javafx.beans.property.BooleanProperty inCollection = new javafx.beans.property.SimpleBooleanProperty();
+    private Button saveButton;
     private final TextField name = new TextField();
     private final Button send = new Button("Send");
     private final KeyValueTable params = new KeyValueTable(false, true).prompts("Parameter", "Value");
@@ -129,11 +133,23 @@ public class RequestEditor extends BorderPane {
         Button save = new Button("Save");
         save.setTooltip(new Tooltip("Save (Ctrl+S). Requests in a collection are saved automatically."));
         save.setOnAction(e -> save());
+        saveButton = save;
+        saveInfo.getStyleClass().add("save-info");
+        saveInfo.textProperty().bind(javafx.beans.binding.Bindings.createStringBinding(() -> {
+            if (!inCollection.get()) return "● Not saved in a collection";
+            return switch (ctx.saveState.get()) {
+                case SAVED -> "✓ Saved";
+                case PENDING -> "● Saving…";
+                case ERROR -> "⚠ Not saved";
+            };
+        }, inCollection, ctx.saveState));
+        // style classes follow the same state (bindings keep weak listeners on the shared save state)
+        saveInfo.textProperty().addListener((o, a, b) -> styleSaveInfo());
         Button code = new Button("</> Code");
-        code.setTooltip(new Tooltip("Generate cURL / Java code for this request"));
+        code.setTooltip(new Tooltip("Code to send this request with cURL, Wget, HTTPie, PowerShell, Python, JavaScript or Java, variables replaced"));
         code.setOnAction(e -> Dialogs.showCode(ctx, item));
         HBox.setHgrow(name, Priority.ALWAYS);
-        HBox top = new HBox(8, breadcrumb, name, code, save);
+        HBox top = new HBox(8, breadcrumb, name, saveInfo, code, save);
         top.setAlignment(Pos.CENTER_LEFT);
 
         method.getItems().addAll(METHODS);
@@ -345,12 +361,28 @@ public class RequestEditor extends BorderPane {
     private void updateTitle() {
         title.set(item.request.method + "  " + (item.name == null || item.name.isBlank() ? "Untitled" : item.name));
         Collection c = ctx.collectionOf(item);
+        inCollection.set(c != null);
+        if (c == null) title.set("● " + title.get());
+        styleSaveInfo();
         if (c == null) {
             breadcrumb.setText("Unsaved request ›");
         } else {
             StringBuilder sb = new StringBuilder();
             for (Folder f : ctx.ancestorsOf(item)) sb.append(f.name).append(" › ");
             breadcrumb.setText(sb.toString());
+        }
+    }
+
+    private void styleSaveInfo() {
+        saveInfo.getStyleClass().removeAll("saved", "pending", "error");
+        String t = saveInfo.getText() == null ? "" : saveInfo.getText();
+        saveInfo.getStyleClass().add(t.startsWith("✓") ? "saved" : t.startsWith("⚠") ? "error" : "pending");
+        saveInfo.setTooltip(new Tooltip(inCollection.get()
+                ? "Changes to requests in a collection are saved automatically. Ctrl+S saves now."
+                : "This request is only kept in this tab. Save (Ctrl+S) puts it in a collection so it is kept."));
+        if (saveButton != null) {
+            saveButton.getStyleClass().remove("primary");
+            if (!inCollection.get()) saveButton.getStyleClass().add("primary");
         }
     }
 

@@ -66,6 +66,7 @@ public class MainWindow {
 
     private final AppContext ctx;
     private final Stage stage;
+    private final String baseTitle = "PostFX " + io.postfx.BuildInfo.shortVersion() + " — API client & test runner";
     private final BorderPane root = new BorderPane();
     private final TabPane editors = new TabPane();
     private final Map<Object, Tab> open = new LinkedHashMap<>();
@@ -108,8 +109,9 @@ public class MainWindow {
         themeSecondaryWindows();
         shortcuts();
         dragAndDropImport();
+        VariableCompletion.install(scene, () -> ctx.variables(currentCollection()));
 
-        stage.setTitle("PostFX " + io.postfx.BuildInfo.shortVersion() + " — API client & test runner");
+        stage.setTitle(baseTitle);
         AppIcons.apply(stage);
         stage.setScene(scene);
         openWelcome();
@@ -130,6 +132,7 @@ public class MainWindow {
         MenuItem newColl = item("New collection", null, tree::newCollection);
         MenuItem imp = item("Import file…", "Ctrl+I", this::importFile);
         MenuItem impText = item("Import from text / cURL / link…", null, this::importText);
+        MenuItem expPostFx = item("Export collection (PostFX)…", null, () -> withCollection(c -> Dialogs.exportPostFx(ctx, c)));
         MenuItem expPostman = item("Export collection (Postman v2.1)…", null, () -> withCollection(c -> Dialogs.exportPostman(ctx, c)));
         MenuItem expJava = item("Export collection as Java tests…", null, () -> withCollection(c -> Dialogs.exportJava(ctx, c, null)));
         MenuItem expGlobals = item("Export globals (Postman)…", null, () -> Dialogs.exportGlobals(ctx));
@@ -140,7 +143,7 @@ public class MainWindow {
             ctx.shutdown();
             Platform.exit();
         });
-        file.getItems().addAll(newReq, newColl, new SeparatorMenuItem(), imp, impText, new SeparatorMenuItem(), expPostman, expJava, expMd,
+        file.getItems().addAll(newReq, newColl, new SeparatorMenuItem(), imp, impText, new SeparatorMenuItem(), expPostFx, expPostman, expJava, expMd,
                 expGlobals, new SeparatorMenuItem(), save, settings, new SeparatorMenuItem(), exit);
 
         Menu run = new Menu("Run");
@@ -325,10 +328,45 @@ public class MainWindow {
         HBox.setHgrow(grow, Priority.ALWAYS);
         Label ws = new Label(ctx.store.file().toString());
         ws.getStyleClass().add("hint");
-        HBox bar = new HBox(8, status, grow, ws);
+        HBox bar = new HBox(8, status, grow, ws, saveIndicator());
         bar.setPadding(new Insets(3, 8, 3, 8));
         bar.getStyleClass().add("status-bar");
         return bar;
+    }
+
+    /** Always visible state of the workspace file; a click saves now (or retries after an error). */
+    private Label saveIndicator() {
+        Label l = new Label();
+        l.getStyleClass().add("save-state");
+        Tooltip tip = new Tooltip();
+        l.setTooltip(tip);
+        l.setOnMouseClicked(e -> ctx.saveNow());
+        l.setCursor(javafx.scene.Cursor.HAND);
+        Runnable update = () -> {
+            l.getStyleClass().removeAll("saved", "pending", "error");
+            switch (ctx.saveState.get()) {
+                case SAVED -> {
+                    l.setText("✓ All changes saved");
+                    l.getStyleClass().add("saved");
+                }
+                case PENDING -> {
+                    l.setText("● Saving…");
+                    l.getStyleClass().add("pending");
+                }
+                case ERROR -> {
+                    l.setText("⚠ Not saved: click to retry");
+                    l.getStyleClass().add("error");
+                }
+            }
+            String detail = ctx.saveDetail.get();
+            tip.setText((detail == null || detail.isBlank() ? "Changes are saved automatically" : detail)
+                    + "\n" + ctx.store.file() + "\nClick to save now (Ctrl+S).");
+            stage.setTitle((ctx.saveState.get() == AppContext.SaveState.SAVED ? "" : "● ") + baseTitle);
+        };
+        ctx.saveState.addListener((o, a, b) -> update.run());
+        ctx.saveDetail.addListener((o, a, b) -> update.run());
+        update.run();
+        return l;
     }
 
     private void shortcuts() {
@@ -666,7 +704,7 @@ public class MainWindow {
 
     public void importFile() {
         FileChooser fc = new FileChooser();
-        fc.setTitle("Import (Postman, OpenAPI, Swagger, Insomnia, HAR, cURL)");
+        fc.setTitle("Import (PostFX, Postman, OpenAPI, Swagger, Insomnia, HAR, cURL)");
         fc.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter("Supported files", "*.json", "*.yaml", "*.yml", "*.har", "*.txt", "*.sh", "*.curl"),
                 new FileChooser.ExtensionFilter("All files", "*.*"));
@@ -742,6 +780,11 @@ public class MainWindow {
     }
 
     private void apply(ImportResult r) {
+        // a PostFX file imported twice (or exported from this workspace) would bring the same ids again
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Collection c : ctx.workspace.collections) io.postfx.io.PostFxFormat.collectIds(c, used);
+        for (var e : ctx.workspace.environments) used.add(e.id);
+        io.postfx.io.PostFxFormat.renewIdsIfUsed(r, used);
         ctx.workspace.collections.addAll(r.collections);
         ctx.workspace.environments.addAll(r.environments);
         for (KeyValue g : r.globals) {

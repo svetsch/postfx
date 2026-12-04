@@ -16,6 +16,8 @@ public class Settings {
     public List<ProxyConfig> proxies = new ArrayList<>();
     /** Active proxy: {@link #PROXY_NONE}, {@link #PROXY_SYSTEM} or the id of one of {@link #proxies}. */
     public String proxy = PROXY_SYSTEM;
+    /** HTTP client of the code view and of the test document code (see io.postfx.io.HttpClientCode.Client ids). */
+    public String codeClient = "curl";
 
     public static final String PROXY_NONE = "none";
     /** The operating system / JVM proxy settings (as before proxies could be configured). */

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Variable auto-completion**: typing `{{` (or Ctrl+Space) in any field, table cell, body or script lists the variables in scope with their current value and scope (environment, collection, global, dynamic); ↑ / ↓, Enter / Tab, Esc
+- **Code for HTTP clients** (**</> Code** and request context menu): cURL (bash and Windows cmd), PowerShell, Wget, HTTPie, Python requests, JavaScript fetch, Java HttpClient and raw HTTP, with every variable replaced by its value (environment of your choice), path variables and inherited auth applied, and the variables without a value listed; the client is remembered. Command line: `postfx code <file> --request name --client python`
+- **Test document**: optional HTTP client code for each test case (client of your choice, secret values hidden unless asked), **All / None** buttons for the test cases, **Test document for this request** in the request context menu; command line `export-md --request name --client curl --sections …,code`
+- **Save state always visible**: "✓ All changes saved", "● Saving…" or "⚠ Not saved: click to retry" in the status bar (tooltip with the time and the file, click to save now), ● in the window title while changes wait, "✓ Saved" / "● Not saved in a collection" next to the Save button of a request, ● on the tab of a request that is not in a collection
+- **PostFX collection files** (`*.postfx.json`): **Export as PostFX collection…** (collection context menu and File menu) writes the collection exactly as PostFX keeps it (checks, extractors, scripts, folder auth, OAuth 2.0 / OpenID Connect settings, docs), with the environments of your choice; OAuth tokens are removed by default, secret values on request. **Import** reads it back (also the bare collection JSON of older versions); a collection already in the workspace gets new ids instead of clashing. Command line: `convert … --to postfx`
+- **Markdown test document** export: choose the sections (summary, configuration, descriptions, request details, bodies, scripts, expected results, extracted values, checklist) and the folders / requests to include, with a live preview, **Copy** to clipboard; the choices are kept for the next export. Command line: `export-md --sections …`
+
 ## 0.8.1
 - Fix: the divider between the request and the response can be dragged again (it had become 0 px high in 0.7.0); split pane dividers have a wider grab area, a resize cursor and are highlighted on hover
 

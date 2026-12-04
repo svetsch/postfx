@@ -60,7 +60,58 @@ public class DialogSmoke extends Application {
         step(12500, () -> Dialogs.settings(ctx));
         step(14000, () -> snapWindow("Settings", "6-settings.png", null));
         step(14500, () -> closeWindow("Settings"));
-        step(15500, () -> {
+        step(15000, () -> Dialogs.exportMarkdown(ctx, c, null, null));
+        step(16500, () -> snapWindow("Export test document", "7-markdown-default.png", null));
+        step(17000, () -> tweakMarkdown("Export test document"));
+        step(18500, () -> snapWindow("Export test document", "8-markdown-chosen.png", null));
+        step(19000, () -> closeWindow("Export test document"));
+        step(19500, () -> Dialogs.exportPostFx(ctx, c));
+        step(21000, () -> snapWindow("Export PostFX collection", "9-export-postfx.png", null));
+        step(21500, () -> closeWindow("Export PostFX collection"));
+        // variable completion and save state in the main window
+        step(22000, () -> {
+            ctx.main().openRequest(tour);
+        });
+        step(23000, () -> {
+            javafx.scene.Node n = stage.getScene().lookup(".url-field");
+            if (n == null) n = stage.getScene().getFocusOwner();
+            if (n instanceof javafx.scene.control.TextInputControl tf) {
+                tf.requestFocus();
+                tf.setText("{{");
+                tf.positionCaret(2);
+                javafx.event.Event.fireEvent(tf, new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_TYPED, "j", "j",
+                        javafx.scene.input.KeyCode.UNDEFINED, false, false, false, false));
+            } else {
+                System.out.println("no URL field found: " + n);
+            }
+        });
+        step(24500, () -> {
+            for (Window w : List.copyOf(Window.getWindows())) {
+                if (w instanceof javafx.stage.Popup p && p.getScene().getRoot().lookup(".variable-completion") != null) {
+                    try {
+                        ImageIO.write(SwingFXUtils.fromFXImage(p.getScene().snapshot(null), null), "png", out.resolve("10-completion.png").toFile());
+                        System.out.println("wrote 10-completion.png");
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+            }
+            try {
+                ImageIO.write(SwingFXUtils.fromFXImage(stage.getScene().snapshot(null), null), "png", out.resolve("11-main-pending.png").toFile());
+                System.out.println("wrote 11-main-pending.png (" + ctx.saveState.get() + ")");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+        step(26500, () -> {
+            try {
+                ImageIO.write(SwingFXUtils.fromFXImage(stage.getScene().snapshot(null), null), "png", out.resolve("12-main-saved.png").toFile());
+                System.out.println("wrote 12-main-saved.png (" + ctx.saveState.get() + ")");
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+        step(27500, () -> {
             System.out.println("DIALOGS OK");
             ctx.shutdown();
             Platform.exit();
@@ -82,6 +133,25 @@ public class DialogSmoke extends Application {
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
+            }
+        }
+    }
+
+    /** Unticks a few sections and the first folder, as a user would. */
+    @SuppressWarnings("unchecked")
+    private static void tweakMarkdown(String titlePrefix) {
+        for (Window w : List.copyOf(Window.getWindows())) {
+            if (!(w instanceof Stage s) || s.getTitle() == null || !s.getTitle().startsWith(titlePrefix)) continue;
+            for (javafx.scene.Node n : s.getScene().getRoot().lookupAll(".check-box")) {
+                if (n instanceof javafx.scene.control.CheckBox cb && (cb.getText().startsWith("Configuration")
+                        || cb.getText().startsWith("Request details") || cb.getText().startsWith("Pre-request"))) {
+                    cb.setSelected(false);
+                }
+                if (n instanceof javafx.scene.control.CheckBox cb && cb.getText().startsWith("HTTP client code")) cb.setSelected(true);
+            }
+            for (javafx.scene.Node n : s.getScene().getRoot().lookupAll(".tree-view")) {
+                var tree = (javafx.scene.control.TreeView<io.postfx.model.Item>) n;
+                ((javafx.scene.control.CheckBoxTreeItem<io.postfx.model.Item>) tree.getRoot().getChildren().get(1)).setSelected(false);
             }
         }
     }

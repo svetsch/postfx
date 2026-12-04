@@ -50,7 +50,10 @@ public final class Importer {
         }
         if (n == null || !n.isObject()) throw new IllegalArgumentException("Unrecognized format");
 
-        if (PostmanImporter.isCollection(n)) {
+        if (PostFxFormat.isPostFx(n) || PostFxFormat.isBareCollection(n)) {
+            result.format = "PostFX collection";
+            PostFxFormat.read(n, result);
+        } else if (PostmanImporter.isCollection(n)) {
             result.format = "Postman collection";
             result.collections.add(PostmanImporter.importCollection(n, result.warnings));
         } else if (PostmanImporter.isEnvironment(n)) {
@@ -72,12 +75,8 @@ public final class Importer {
         } else if (HarImporter.isHar(n)) {
             result.format = "HAR";
             result.collections.add(HarImporter.importHar(n, nameHint));
-        } else if ("collection".equals(n.path("kind").asText()) && n.has("items")) {
-            result.format = "PostFX collection";
-            Collection c = JsonUtil.MAPPER.convertValue(n, Collection.class);
-            result.collections.add(c);
         } else {
-            throw new IllegalArgumentException("Unrecognized format. Supported: Postman collection/environment, OpenAPI 3, Swagger 2, Insomnia, HAR, cURL");
+            throw new IllegalArgumentException("Unrecognized format. Supported: PostFX collection, Postman collection/environment, OpenAPI 3, Swagger 2, Insomnia, HAR, cURL");
         }
         return result;
     }

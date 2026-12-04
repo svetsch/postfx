@@ -40,6 +40,13 @@ public class AppContext {
     });
     public final ObjectProperty<Environment> activeEnvironment = new SimpleObjectProperty<>();
     public final StringProperty status = new SimpleStringProperty("Ready");
+
+    /** State of the workspace file: every change saved, changes waiting for the autosave, or the last save failed. */
+    public enum SaveState { SAVED, PENDING, ERROR }
+
+    public final ObjectProperty<SaveState> saveState = new SimpleObjectProperty<>(SaveState.SAVED);
+    /** When the workspace was last written, or why it could not be. */
+    public final StringProperty saveDetail = new SimpleStringProperty("");
     /** Last response of each request (by id), from Send or a Runner run, kept for this session (most recent 50). */
     public final java.util.Map<String, io.postfx.engine.HttpResult> lastResponses = java.util.Collections.synchronizedMap(
             new java.util.LinkedHashMap<>(16, 0.75f, true) {
@@ -98,15 +105,23 @@ public class AppContext {
 
     /** Marks the workspace dirty; it is saved shortly after. */
     public void changed() {
-        if (Platform.isFxApplicationThread()) autosave.playFromStart();
-        else Platform.runLater(autosave::playFromStart);
+        Runnable r = () -> {
+            if (saveState.get() != SaveState.ERROR) saveState.set(SaveState.PENDING);
+            autosave.playFromStart();
+        };
+        if (Platform.isFxApplicationThread()) r.run();
+        else Platform.runLater(r);
     }
 
     public void saveNow() {
+        autosave.stop();
         try {
             store.save(workspace);
-            status.set("Saved");
+            saveState.set(SaveState.SAVED);
+            saveDetail.set("All changes saved at " + java.time.LocalTime.now().withNano(0));
         } catch (Exception e) {
+            saveState.set(SaveState.ERROR);
+            saveDetail.set("Could not save the workspace: " + e.getMessage());
             status.set("Could not save workspace: " + e.getMessage());
         }
     }

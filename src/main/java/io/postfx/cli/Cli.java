@@ -30,7 +30,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Command line interface: run collections in CI, convert formats, export Java tests. */
 public final class Cli {
@@ -61,9 +63,18 @@ public final class Cli {
                   --reporter-json <file>               write a JSON report
                   --reporter-md <file>                 write a Markdown test report
                   --export-environment <file>          save the environment after the run
-              postfx convert <file> -o <postman.json>  convert any supported format to a Postman v2.1 collection
-              postfx export-md <file> -o <doc.md> [-e env] [--folder name] [--no-scripts]
-                                                       write a Markdown test document (requests and expected results)
+              postfx convert <file> -o <out.json> [--to postman|postfx]
+                                                       convert any supported format to a Postman v2.1 collection (default)
+                                                       or a PostFX collection (--to postfx; -e <env> adds an environment)
+              postfx export-md <file> -o <doc.md> [-e env] [--folder name] [--request name]... [--sections list]
+                               [--client curl|curl-windows|powershell|wget|httpie|python|fetch|java|http] [--show-secrets]
+                                                       write a Markdown test document (requests and expected results);
+                                                       --request keeps only the named requests (repeatable),
+                                                       --sections keeps only some of: summary, configuration, descriptions,
+                                                       details, bodies, code, scripts, expected, extracted, checklist,
+                                                       --client adds the code sending each request (secrets hidden)
+              postfx code <file> --request name [--client curl] [-e env] [--env-var name=value]
+                                                       print the code sending a request, variables replaced
               postfx export-java <file> -o <dir> [--package p] [--class C] [-e env]
                                                        generate a Maven project with JUnit 5 + REST Assured tests
 
@@ -85,6 +96,7 @@ public final class Cli {
                 case "convert" -> convert(args);
                 case "export-java" -> exportJava(args);
                 case "export-md" -> exportMarkdown(args);
+                case "code" -> code(args);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n");
                     OUT.print(USAGE);
@@ -244,22 +256,34 @@ public final class Cli {
     }
 
     static int convert(String[] args) throws Exception {
-        String in = null, out = null;
+        String in = null, out = null, to = "postman";
+        List<Environment> envs = new ArrayList<>();
         for (int i = 1; i < args.length; i++) {
             if (args[i].equals("-o") || args[i].equals("--output")) out = value(args, i++);
+            else if (args[i].equals("--to")) to = value(args, i++).toLowerCase();
+            else if (args[i].equals("-e") || args[i].equals("--environment")) envs.add(loadEnvironment(value(args, i++)));
+            else if (args[i].startsWith("-")) throw new IllegalArgumentException("Unknown option " + args[i]);
             else in = args[i];
         }
-        if (in == null || out == null) throw new IllegalArgumentException("Usage: postfx convert <file> -o <postman.json>");
+        if (in == null || out == null) throw new IllegalArgumentException("Usage: postfx convert <file> -o <out.json> [--to postman|postfx]");
+        if (!to.equals("postman") && !to.equals("postfx")) throw new IllegalArgumentException("--to expects postman or postfx");
         List<String> warnings = new ArrayList<>();
         Collection c = loadCollection(in, warnings);
         warnings.forEach(w -> OUT.println("warning: " + w));
-        Files.writeString(Path.of(out), JsonUtil.toPrettyJson(PostmanExporter.exportCollection(c)), StandardCharsets.UTF_8);
+        if (to.equals("postfx")) {
+            io.postfx.io.PostFxFormat.Options o = new io.postfx.io.PostFxFormat.Options();
+            o.environments = envs;
+            Files.writeString(Path.of(out), io.postfx.io.PostFxFormat.exportText(c, o), StandardCharsets.UTF_8);
+        } else {
+            Files.writeString(Path.of(out), JsonUtil.toPrettyJson(PostmanExporter.exportCollection(c)), StandardCharsets.UTF_8);
+        }
         OUT.println("Wrote " + out + " (" + Items.flatten(c).size() + " requests)");
         return 0;
     }
 
     static int exportMarkdown(String[] args) throws Exception {
         String in = null, out = null, folder = null;
+        List<String> requests = new ArrayList<>();
         io.postfx.io.MarkdownExporter.Options o = new io.postfx.io.MarkdownExporter.Options();
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
@@ -267,6 +291,17 @@ public final class Cli {
                 case "-e", "--environment" -> o.environment = loadEnvironment(value(args, i++));
                 case "--folder" -> folder = value(args, i++);
                 case "--no-scripts" -> o.includeScripts = false;
+                case "--sections" -> sections(o, value(args, i++));
+                case "--request" -> requests.add(value(args, i++));
+                case "--client" -> {
+                    String id = value(args, i++);
+                    if (!io.postfx.io.HttpClientCode.Client.ids().contains(id.toLowerCase())) {
+                        throw new IllegalArgumentException("Unknown client: " + id + " (use " + String.join(", ", io.postfx.io.HttpClientCode.Client.ids()) + ")");
+                    }
+                    o.client = io.postfx.io.HttpClientCode.Client.of(id);
+                    o.clientCode = true;
+                }
+                case "--show-secrets" -> o.maskSecrets = false;
                 default -> in = args[i];
             }
         }
@@ -277,8 +312,79 @@ public final class Cli {
             scope = (Folder) findFolder(c, folder);
             if (scope == null) throw new IllegalArgumentException("Folder not found: " + folder);
         }
+        if (!requests.isEmpty()) {
+            o.requestIds = new HashSet<>();
+            for (String name : requests) {
+                List<RequestItem> found = Items.flatten(scope == null ? c : scope).stream()
+                        .filter(r -> r.id.equals(name) || r.name.equalsIgnoreCase(name)).toList();
+                if (found.isEmpty()) throw new IllegalArgumentException("Request not found: " + name);
+                found.forEach(r -> o.requestIds.add(r.id));
+            }
+        }
         Files.writeString(Path.of(out), io.postfx.io.MarkdownExporter.generate(c, scope, o), StandardCharsets.UTF_8);
-        OUT.println("Wrote " + out + " (" + Items.flatten(scope == null ? c : scope).size() + " test cases)");
+        OUT.println("Wrote " + out + " (" + io.postfx.io.MarkdownExporter.selectedRequests(scope == null ? c : scope, o).size() + " test cases)");
+        return 0;
+    }
+
+    /** Keeps only the listed sections of the Markdown document. */
+    static void sections(io.postfx.io.MarkdownExporter.Options o, String list) {
+        Set<String> s = new HashSet<>();
+        for (String part : list.split(",")) if (!part.isBlank()) s.add(part.strip().toLowerCase());
+        List<String> known = List.of("summary", "configuration", "descriptions", "details", "bodies", "code", "scripts", "expected", "extracted", "checklist");
+        for (String x : s) if (!known.contains(x)) throw new IllegalArgumentException("Unknown section: " + x + " (use " + String.join(", ", known) + ")");
+        o.summary = s.contains("summary");
+        o.configuration = s.contains("configuration");
+        o.descriptions = s.contains("descriptions");
+        o.requestDetails = s.contains("details");
+        o.bodies = s.contains("bodies");
+        o.clientCode = s.contains("code");
+        o.includeScripts = s.contains("scripts");
+        o.expectedResults = s.contains("expected");
+        o.extractedValues = s.contains("extracted");
+        o.checklist = s.contains("checklist");
+    }
+
+    /** Prints the code sending one request with an HTTP client, every variable replaced. */
+    static int code(String[] args) throws Exception {
+        String in = null, request = null;
+        Environment env = null;
+        List<String> envVars = new ArrayList<>();
+        io.postfx.io.HttpClientCode.Client client = io.postfx.io.HttpClientCode.Client.CURL;
+        for (int i = 1; i < args.length; i++) {
+            switch (args[i]) {
+                case "--request" -> request = value(args, i++);
+                case "--client" -> {
+                    String id = value(args, i++);
+                    if (!io.postfx.io.HttpClientCode.Client.ids().contains(id.toLowerCase())) {
+                        throw new IllegalArgumentException("Unknown client: " + id + " (use " + String.join(", ", io.postfx.io.HttpClientCode.Client.ids()) + ")");
+                    }
+                    client = io.postfx.io.HttpClientCode.Client.of(id);
+                }
+                case "-e", "--environment" -> env = loadEnvironment(value(args, i++));
+                case "--env-var" -> envVars.add(value(args, i++));
+                default -> {
+                    if (args[i].startsWith("-")) throw new IllegalArgumentException("Unknown option " + args[i]);
+                    in = args[i];
+                }
+            }
+        }
+        if (in == null || request == null) throw new IllegalArgumentException("Usage: postfx code <file> --request name [--client curl]");
+        Collection c = loadCollection(in, new ArrayList<>());
+        String name = request;
+        RequestItem r = Items.flatten(c).stream().filter(x -> x.id.equals(name) || x.name.equalsIgnoreCase(name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Request not found: " + name));
+        if (env == null) env = new Environment("cli");
+        for (String kv : envVars) {
+            int eq = kv.indexOf('=');
+            if (eq < 0) throw new IllegalArgumentException("--env-var expects key=value");
+            env.values.add(new KeyValue(kv.substring(0, eq), kv.substring(eq + 1)));
+        }
+        List<Folder> chain = Items.ancestors(c, r).orElse(List.of(c));
+        var spec = io.postfx.io.HttpClientCode.spec(r.request, io.postfx.engine.RequestPreparer.effectiveAuth(r.request, chain),
+                VariableContext.of(null, c, env), false);
+        OUT.println(io.postfx.io.HttpClientCode.generate(client, spec));
+        if (!spec.unresolved.isEmpty()) System.err.println("warning: no value for " + String.join(", ", spec.unresolved));
+        spec.warnings.forEach(w -> System.err.println("warning: " + w));
         return 0;
     }
 

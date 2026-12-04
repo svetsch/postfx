@@ -12,7 +12,10 @@ An API client and test runner built with **Java 21 + OpenJFX**, compatible with 
 - **Response preview**: images (PNG, JPEG, GIF, BMP, TIFF) and PDF documents (page navigation, zoom) are shown in the response, other formats open in the system viewer.
 - **Runner (test chains)**: ordered selection, iterations, CSV/JSON data files, delay, stop on failure, `setNextRequest` loops; JUnit XML / JSON / text reports.
 - **Import**: Postman collection v2.0/v2.1, environments and globals, OpenAPI 3.x and Swagger 2.0 (JSON/YAML, from a file or a URL), Insomnia v4, HAR, cURL. OpenAPI imports generate example bodies, status checks and JSON schema tests.
-- **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **Markdown test documents** (test plan with expected results, or test report with actual results).
+- **Code for HTTP clients**: cURL (bash / Windows), PowerShell, Wget, HTTPie, Python, JavaScript fetch, Java HttpClient and raw HTTP, with every variable replaced, also in test documents.
+- **Variable auto-completion**: type `{{` (or Ctrl+Space) in any field to pick a variable, with its current value and scope.
+- **PostFX collection files** (`*.postfx.json`): export and import a collection exactly as PostFX keeps it (checks, extractors, scripts, auth, docs), optionally with environments; tokens and secret values can be removed.
+- **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **Markdown test documents** (test plan with expected results, or test report with actual results; choose the sections and test cases with a live preview).
 - **Command line** for CI, **help** window with a full guide, snippet library, example collection, light and dark themes, About box with version and commit.
 
 ## Extractors
@@ -79,6 +82,8 @@ postfx-cli run collection.json -e dev.postman_environment.json --reporter-junit 
 postfx-cli run openapi.yaml --env-var baseUrl=http://localhost:8080 --bail
 postfx-cli run collection.json -d data.csv -n 3 --folder "Smoke tests"
 postfx-cli convert openapi.yaml -o api.postman_collection.json
+postfx-cli convert api.postman_collection.json -o api.postfx.json --to postfx   # PostFX collection file
+postfx-cli code collection.json --request "Get user" --client python -e dev.json   # code for an HTTP client
 postfx-cli export-java collection.json -o ./api-tests --package com.acme.tests -e dev.postman_environment.json
 postfx-cli export-md collection.json -o test-plan.md -e dev.postman_environment.json   # Markdown test document
 postfx-cli run collection.json --reporter-md test-report.md                         # with actual results

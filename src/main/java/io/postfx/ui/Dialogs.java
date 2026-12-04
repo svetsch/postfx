@@ -147,9 +147,8 @@ public final class Dialogs {
 
     public static void showCode(AppContext ctx, RequestItem item) {
         Collection c = ctx.collectionOf(item);
-        VariableContext vars = ctx.variables(c);
         List<Folder> chain = ctx.ancestorsOf(item);
-        String curl = CurlCodec.toCurl(item.request, RequestPreparer.effectiveAuth(item.request, chain), vars);
+        io.postfx.model.Auth auth = RequestPreparer.effectiveAuth(item.request, chain);
 
         Collection single = new Collection(c == null ? "Request" : c.name);
         if (c != null) {
@@ -166,25 +165,65 @@ public final class Dialogs {
         String java = JavaTestExporter.generate(single, null, o);
         String postman = JsonUtil.toPrettyJson(PostmanExporter.exportCollection(single).get("item").get(0));
 
+        // ---- HTTP client code, every variable replaced
+        ComboBox<io.postfx.io.HttpClientCode.Client> client = new ComboBox<>();
+        client.getItems().setAll(io.postfx.io.HttpClientCode.Client.values());
+        client.setValue(io.postfx.io.HttpClientCode.Client.of(ctx.workspace.settings.codeClient));
+        client.setVisibleRowCount(12);
+        ComboBox<Environment> env = environmentChoice(ctx);
+        CodeEditor clientCode = new CodeEditor();
+        clientCode.setEditable(false);
+        Label notes = new Label();
+        notes.getStyleClass().add("hint");
+        notes.setWrapText(true);
+        Runnable regenerate = () -> {
+            io.postfx.io.HttpClientCode.Client cl = client.getValue();
+            VariableContext vars = VariableContext.of(ctx.workspace, c, env.getValue());
+            io.postfx.io.HttpClientCode.Spec spec = io.postfx.io.HttpClientCode.spec(item.request, auth, vars, false);
+            clientCode.setLanguage(cl.language);
+            clientCode.setText(io.postfx.io.HttpClientCode.generate(cl, spec));
+            List<String> lines = new ArrayList<>();
+            lines.add("Variables are replaced by their values (" + (env.getValue() == null ? "no environment" : "environment " + env.getValue().name)
+                    + ", collection and globals); dynamic variables such as {{$guid}} get a new value each time.");
+            if (!spec.unresolved.isEmpty()) {
+                lines.add("⚠ No value for: " + String.join(", ", spec.unresolved.stream().map(n -> "{{" + n + "}}").toList()));
+            }
+            lines.addAll(spec.warnings.stream().map(w -> "⚠ " + w).toList());
+            notes.setText(String.join("\n", lines));
+        };
+        client.valueProperty().addListener((obs, a, b) -> {
+            ctx.workspace.settings.codeClient = b.id;
+            ctx.changed();
+            regenerate.run();
+        });
+        env.valueProperty().addListener((obs, a, b) -> regenerate.run());
+        regenerate.run();
+        HBox bar = new HBox(8, new Label("Client"), client, new Label("Values from"), env);
+        bar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        VBox clientBox = new VBox(6, bar, clientCode, notes);
+        clientBox.setPadding(new Insets(6, 0, 0, 0));
+        VBox.setVgrow(clientCode, javafx.scene.layout.Priority.ALWAYS);
+
         TabPane tabs = new TabPane();
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-        tabs.getTabs().addAll(codeTab("cURL", curl, "text"), codeTab("Java (JUnit + REST Assured)", java, "javascript"),
+        Tab clientTab = new Tab("HTTP client", clientBox);
+        clientTab.setUserData(clientCode);
+        tabs.getTabs().addAll(clientTab, codeTab("Java (JUnit + REST Assured)", java, "java"),
                 codeTab("Postman item JSON", postman, "json"));
         Dialog<ButtonType> d = own(new Dialog<>());
         d.setTitle("Code: " + item.name);
         d.setResizable(true);
-        Label hint = new Label("cURL uses the current variable values. Copy copies the selected tab.");
-        hint.getStyleClass().add("hint");
-        VBox box = new VBox(6, hint, tabs);
-        // the code tabs take all the space left by the hint, also when the dialog is resized
+        VBox box = new VBox(6, tabs);
+        // the code tabs take all the space, also when the dialog is resized
         VBox.setVgrow(tabs, javafx.scene.layout.Priority.ALWAYS);
         tabs.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
-        box.setPrefSize(860, 560);
+        box.setPrefSize(900, 600);
         d.getDialogPane().setContent(box);
         ButtonType copyBtn = new ButtonType("Copy", ButtonBar.ButtonData.LEFT);
         d.getDialogPane().getButtonTypes().addAll(copyBtn, ButtonType.CLOSE);
         d.getDialogPane().lookupButton(copyBtn).addEventFilter(javafx.event.ActionEvent.ACTION, e -> {
-            CodeEditor ed = (CodeEditor) tabs.getSelectionModel().getSelectedItem().getContent();
+            Tab t = tabs.getSelectionModel().getSelectedItem();
+            CodeEditor ed = (CodeEditor) (t.getUserData() instanceof CodeEditor ce ? ce : t.getContent());
             ClipboardContent cc = new ClipboardContent();
             cc.putString(ed.getText());
             Clipboard.getSystemClipboard().setContent(cc);
@@ -192,6 +231,26 @@ public final class Dialogs {
             e.consume();
         });
         d.showAndWait();
+    }
+
+    /** "No environment" and the environments of the workspace, the active one selected. */
+    static ComboBox<Environment> environmentChoice(AppContext ctx) {
+        ComboBox<Environment> env = new ComboBox<>();
+        env.getItems().add(null);
+        env.getItems().addAll(ctx.workspace.environments);
+        env.setValue(ctx.activeEnvironment.get());
+        env.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Environment e) {
+                return e == null ? "No environment" : e.name;
+            }
+
+            @Override
+            public Environment fromString(String s) {
+                return null;
+            }
+        });
+        return env;
     }
 
     private static Tab codeTab(String title, String code, String lang) {
@@ -213,6 +272,70 @@ public final class Dialogs {
             info("Collection exported", "Saved as Postman collection v2.1:\n" + f
                     + "\n\nDeclarative checks and extractors are converted to test scripts so the collection also works in Postman, "
                     + "and are restored as checks when imported back into PostFX.");
+        } catch (Exception e) {
+            error("Export failed", e.getMessage());
+        }
+    }
+
+    /** Native PostFX file: everything of the collection (checks, extractors, auth, scripts), optionally with environments. */
+    public static void exportPostFx(AppContext ctx, Collection c) {
+        Dialog<ButtonType> d = own(new Dialog<>());
+        d.setTitle("Export PostFX collection");
+        d.setHeaderText("Export \"" + c.name + "\" as a PostFX collection file");
+        VBox envBox = new VBox(4);
+        envBox.setPadding(new Insets(0, 0, 0, 12));
+        java.util.Map<Environment, CheckBox> envChecks = new java.util.LinkedHashMap<>();
+        for (Environment e : ctx.workspace.environments) {
+            CheckBox cb = new CheckBox(e.name);
+            cb.setSelected(e == ctx.activeEnvironment.get());
+            envChecks.put(e, cb);
+            envBox.getChildren().add(cb);
+        }
+        if (envChecks.isEmpty()) envBox.getChildren().add(new Label("No environments"));
+        CheckBox tokens = new CheckBox("Remove OAuth 2.0 / OpenID Connect tokens");
+        tokens.setSelected(true);
+        tokens.setTooltip(new javafx.scene.control.Tooltip("Tokens are personal and expire; the settings to get new ones are kept"));
+        CheckBox secrets = new CheckBox("Remove the values of secret variables");
+        Label hint = new Label("The file keeps everything PostFX knows about the collection: checks, extractors, folder auth, scripts, "
+                + "OAuth 2.0 settings and docs. Import it with File › Import file…, or share it with other PostFX users. "
+                + "Use the Postman export for other tools.");
+        hint.getStyleClass().add("hint");
+        hint.setWrapText(true);
+        hint.setMaxWidth(460);
+        GridPane g = grid();
+        int r = 0;
+        Label envTitle = new Label("Environments to include");
+        envTitle.setStyle("-fx-font-weight: bold;");
+        Label privacy = new Label("Personal data");
+        privacy.setStyle("-fx-font-weight: bold;");
+        g.add(envTitle, 0, r++, 2, 1);
+        g.add(envBox, 0, r++, 2, 1);
+        g.add(privacy, 0, r++, 2, 1);
+        g.add(tokens, 0, r++, 2, 1);
+        g.add(secrets, 0, r++, 2, 1);
+        g.add(hint, 0, r, 2, 1);
+        d.getDialogPane().setContent(g);
+        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        ((javafx.scene.control.Button) d.getDialogPane().lookupButton(ButtonType.OK)).setText("Save…");
+        if (d.showAndWait().filter(b -> b == ButtonType.OK).isEmpty()) return;
+
+        io.postfx.io.PostFxFormat.Options o = new io.postfx.io.PostFxFormat.Options();
+        envChecks.forEach((e, cb) -> {
+            if (cb.isSelected()) o.environments.add(e);
+        });
+        o.removeTokens = tokens.isSelected();
+        o.removeSecrets = secrets.isSelected();
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export PostFX collection");
+        fc.setInitialFileName((c.name + io.postfx.io.PostFxFormat.EXTENSION).replaceAll("[\\\\/:*?\"<>|]", "_"));
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("PostFX collection", "*" + io.postfx.io.PostFxFormat.EXTENSION, "*.json"));
+        File f = fc.showSaveDialog(owner);
+        if (f == null) return;
+        try {
+            Files.writeString(f.toPath(), io.postfx.io.PostFxFormat.exportText(c, o), StandardCharsets.UTF_8);
+            ctx.status.set("Exported " + c.name + " to " + f);
+            info("Collection exported", "Saved as PostFX collection" + (o.environments.isEmpty() ? "" : " with " + o.environments.size()
+                    + " environment(s)") + ":\n" + f);
         } catch (Exception e) {
             error("Export failed", e.getMessage());
         }
@@ -339,66 +462,7 @@ public final class Dialogs {
 
     /** Exports a Markdown test document (test plan), or a test report when {@code report} is given. */
     public static void exportMarkdown(AppContext ctx, Collection c, Folder scope, io.postfx.engine.RunReport report) {
-        if (c == null) return;
-        Folder root = scope == null ? c : scope;
-        Dialog<ButtonType> d = own(new Dialog<>());
-        d.setTitle(report == null ? "Export test document" : "Export test report");
-        d.setHeaderText((report == null ? "Markdown test document for \"" : "Markdown test report for \"") + root.name + "\"");
-        ComboBox<Environment> env = new ComboBox<>();
-        env.getItems().add(null);
-        env.getItems().addAll(ctx.workspace.environments);
-        env.setValue(ctx.activeEnvironment.get());
-        env.setConverter(new javafx.util.StringConverter<>() {
-            @Override
-            public String toString(Environment e) {
-                return e == null ? "No environment" : e.name;
-            }
-
-            @Override
-            public Environment fromString(String s) {
-                return null;
-            }
-        });
-        CheckBox scripts = new CheckBox("Include pre-request and test scripts (collapsible)");
-        scripts.setSelected(true);
-        CheckBox checklist = new CheckBox("Add check boxes and a result line for manual testing");
-        checklist.setSelected(report == null);
-        checklist.setDisable(report != null);
-        GridPane g = grid();
-        int r = 0;
-        g.addRow(r++, new Label("Variables from"), env);
-        g.add(scripts, 0, r++, 2, 1);
-        g.add(checklist, 0, r++, 2, 1);
-        Label hint = new Label(report == null
-                ? "One test case per request: request details, expected results (checks and pm.test names) and the values passed to the next requests."
-                : "The test cases with the actual results of the last run (✅ / ❌, status, time and failure messages).");
-        hint.getStyleClass().add("hint");
-        hint.setWrapText(true);
-        hint.setMaxWidth(460);
-        g.add(hint, 0, r, 2, 1);
-        d.getDialogPane().setContent(g);
-        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        if (d.showAndWait().filter(b -> b == ButtonType.OK).isEmpty()) return;
-
-        io.postfx.io.MarkdownExporter.Options o = new io.postfx.io.MarkdownExporter.Options();
-        o.environment = env.getValue();
-        o.globals = ctx.workspace.globals;
-        o.includeScripts = scripts.isSelected();
-        o.checklist = checklist.isSelected();
-        o.report = report;
-        FileChooser fc = new FileChooser();
-        fc.setTitle("Save the Markdown document");
-        fc.setInitialFileName((root.name + (report == null ? " - test document" : " - test report") + ".md").replaceAll("[\\\\/:*?\"<>|]", "_"));
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Markdown", "*.md"));
-        File f = fc.showSaveDialog(owner);
-        if (f == null) return;
-        try {
-            Files.writeString(f.toPath(), io.postfx.io.MarkdownExporter.generate(c, scope, o), StandardCharsets.UTF_8);
-            ctx.status.set("Markdown document written to " + f);
-            info("Markdown document exported", f.toString());
-        } catch (Exception e) {
-            error("Export failed", e.getMessage());
-        }
+        MarkdownExportDialog.show(ctx, c, scope, report);
     }
 
     // ------------------------------------------------------------------ import from text / URL

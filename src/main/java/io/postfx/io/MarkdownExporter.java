@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +51,32 @@ public final class MarkdownExporter {
         public boolean checklist = true;
         /** Results of a run to show next to the expected results; null for a plain test plan. */
         public RunReport report;
+        /** The summary table of all test cases. */
+        public boolean summary = true;
+        /** The variables, collection authentication and collection scripts. */
+        public boolean configuration = true;
+        /** Descriptions of the collection, folders and requests. */
+        public boolean descriptions = true;
+        /** The request table (method, URL, authentication) with path variables, query parameters and headers. */
+        public boolean requestDetails = true;
+        /** The request bodies. */
+        public boolean bodies = true;
+        /** The expected results (checks and pm.test names) and, with a report, the actual results. */
+        public boolean expectedResults = true;
+        /** The values the extractors pass to the next test cases. */
+        public boolean extractedValues = true;
+        /** Code sending the request with an HTTP client (cURL, Wget, Python...), variables replaced. */
+        public boolean clientCode;
+        /** The client of {@link #clientCode}. */
+        public HttpClientCode.Client client = HttpClientCode.Client.CURL;
+        /** In the client code, secret variables and auth credentials are shown as ••••••. */
+        public boolean maskSecrets = true;
+        /** Ids of the requests to document; null for all of them. Folders without a selected request are left out. */
+        public Set<String> requestIds;
+
+        boolean selected(RequestItem r) {
+            return requestIds == null || requestIds.contains(r.id);
+        }
     }
 
     private MarkdownExporter() {}
@@ -64,20 +91,30 @@ public final class MarkdownExporter {
                 .append(scope == null || scope == collection ? "collection" : "folder of the collection " + text(collection.name))
                 .append(o.environment != null ? " · environment **" + text(o.environment.name) + "**" : "")
                 .append("_\n\n");
-        if (root.description != null && !root.description.isBlank()) md.append(para(root.description)).append("\n\n");
+        if (o.descriptions && root.description != null && !root.description.isBlank()) md.append(para(root.description)).append("\n\n");
 
-        List<RequestItem> requests = Items.flatten(root);
+        List<RequestItem> requests = selectedRequests(root, o);
         Map<RequestItem, String> ids = new LinkedHashMap<>();
         for (int i = 0; i < requests.size(); i++) ids.put(requests.get(i), String.format("TC-%02d", i + 1));
 
         if (o.report != null) runSummary(md, o.report);
-        summary(md, collection, requests, ids, o);
-        configuration(md, collection, o);
+        if (o.summary) summary(md, collection, requests, ids, o);
+        if (o.configuration) configuration(md, collection, o);
 
         md.append("## Test cases\n\n");
+        if (requests.isEmpty()) md.append("_No test case selected._\n\n");
         VariableContext vars = VariableContext.of(workspaceWith(o.globals), collection, o.environment);
         writeItems(md, collection, root, root, ids, vars, o);
         return md.toString().replaceAll("\n{3,}", "\n\n");
+    }
+
+    /** The requests the document covers, in tree order. */
+    public static List<RequestItem> selectedRequests(Folder root, Options o) {
+        return Items.flatten(root).stream().filter(o::selected).toList();
+    }
+
+    private static boolean hasSelected(Folder f, Options o) {
+        return Items.flatten(f).stream().anyMatch(o::selected);
     }
 
     private static io.postfx.model.Workspace workspaceWith(List<KeyValue> globals) {
@@ -159,15 +196,16 @@ public final class MarkdownExporter {
                                    VariableContext vars, Options o) {
         for (Item item : folder.items) {
             if (item instanceof Folder f) {
+                if (!hasSelected(f, o)) continue;
                 md.append("### ").append(text(path(c, f) + f.name)).append("\n\n");
-                if (f.description != null && !f.description.isBlank()) md.append(para(f.description)).append("\n\n");
+                if (o.descriptions && f.description != null && !f.description.isBlank()) md.append(para(f.description)).append("\n\n");
                 if (f.auth != null && f.auth.type != AuthType.INHERIT) md.append("Authentication for this folder: ").append(describeAuth(f.auth, false)).append("\n\n");
                 if (o.includeScripts) {
                     script(md, "Folder pre-request script", f.preRequestScript);
                     script(md, "Folder test script", f.testScript);
                 }
                 writeItems(md, c, root, f, ids, vars, o);
-            } else if (item instanceof RequestItem r) {
+            } else if (item instanceof RequestItem r && o.selected(r)) {
                 testCase(md, c, r, ids.get(r), vars, o);
             }
         }
@@ -175,41 +213,20 @@ public final class MarkdownExporter {
 
     private static void testCase(StringBuilder md, Collection c, RequestItem r, String id, VariableContext vars, Options o) {
         md.append("#### ").append(id).append(" · ").append(text(r.name)).append("\n\n");
-        if (r.description != null && !r.description.isBlank()) md.append(para(r.description)).append("\n\n");
+        if (o.descriptions && r.description != null && !r.description.isBlank()) md.append(para(r.description)).append("\n\n");
 
         // ---- request
-        md.append("**Request**\n\n| | |\n|---|---|\n");
-        md.append("| Method | `").append(r.request.method).append("` |\n");
-        md.append("| URL | `").append(cell(r.request.url)).append("` |\n");
-        if (o.environment != null) {
-            String resolved = vars.resolve(RequestPreparer.applyPathVariables(r.request.url, r.request.pathVariables));
-            if (!resolved.equals(r.request.url)) md.append("| Resolved URL | `").append(cell(resolved)).append("` |\n");
-        }
-        List<io.postfx.model.Folder> chain = Items.ancestors(c, r).orElse(List.of(c));
-        Auth auth = RequestPreparer.effectiveAuth(r.request, chain);
-        md.append("| Authentication | ").append(cell((r.request.auth.type == AuthType.INHERIT && auth.type != AuthType.NONE ? "inherited: " : "")
-                + describeAuth(auth, true))).append(" |\n\n");
-        kvTable(md, "Path variables", r.request.pathVariables);
-        kvTable(md, "Query parameters", UrlUtil.parseQuery(r.request.url));
-        kvTable(md, "Headers", r.request.headers);
-        body(md, r.request.body);
+        if (o.requestDetails) requestDetails(md, c, r, vars, o);
+        if (o.bodies) body(md, r.request.body);
+        if (o.clientCode) clientCode(md, c, r, o);
         if (o.includeScripts) script(md, "Pre-request script (setup)", r.preRequestScript);
 
         // ---- expected results
-        md.append("**Expected results**\n\n");
-        List<TestResult> actual = o.report == null ? null : results(o.report, r);
-        List<String> lines = new ArrayList<>();
-        for (Check ch : r.checks) {
-            if (!ch.enabled) continue;
-            lines.add(expectedLine(ch.describe(), "check", actual, o));
-        }
-        for (String t : testNames(r.testScript)) lines.add(expectedLine(t, "script", actual, o));
-        if (lines.isEmpty()) lines.add((o.checklist && o.report == null ? "- [ ] " : "- ") + "The request succeeds (no assertion defined)");
-        lines.forEach(l -> md.append(l).append('\n'));
-        md.append('\n');
+        if (o.expectedResults) expectedResults(md, r, o);
         if (o.includeScripts) script(md, "Test script", r.testScript);
 
-        List<Extractor> extractors = r.extractors.stream().filter(e -> e.enabled && e.variable != null && !e.variable.isBlank()).toList();
+        List<Extractor> extractors = !o.extractedValues ? List.of()
+                : r.extractors.stream().filter(e -> e.enabled && e.variable != null && !e.variable.isBlank()).toList();
         if (!extractors.isEmpty()) {
             md.append("**Values passed to the next test cases**\n\n| Variable | Source | Expression | Scope |\n|---|---|---|---|\n");
             for (Extractor e : extractors) {
@@ -226,6 +243,58 @@ public final class MarkdownExporter {
             md.append("**Result:** ☐ Pass ☐ Fail  \n**Tested by / date:** \n**Notes:** \n\n");
         }
         md.append("---\n\n");
+    }
+
+    private static void requestDetails(StringBuilder md, Collection c, RequestItem r, VariableContext vars, Options o) {
+        md.append("**Request**\n\n| | |\n|---|---|\n");
+        md.append("| Method | `").append(r.request.method).append("` |\n");
+        md.append("| URL | `").append(cell(r.request.url)).append("` |\n");
+        if (o.environment != null) {
+            String resolved = vars.resolve(RequestPreparer.applyPathVariables(r.request.url, r.request.pathVariables));
+            if (!resolved.equals(r.request.url)) md.append("| Resolved URL | `").append(cell(resolved)).append("` |\n");
+        }
+        List<io.postfx.model.Folder> chain = Items.ancestors(c, r).orElse(List.of(c));
+        Auth auth = RequestPreparer.effectiveAuth(r.request, chain);
+        md.append("| Authentication | ").append(cell((r.request.auth.type == AuthType.INHERIT && auth.type != AuthType.NONE ? "inherited: " : "")
+                + describeAuth(auth, true))).append(" |\n\n");
+        kvTable(md, "Path variables", r.request.pathVariables);
+        kvTable(md, "Query parameters", UrlUtil.parseQuery(r.request.url));
+        kvTable(md, "Headers", r.request.headers);
+    }
+
+    private static void clientCode(StringBuilder md, Collection c, RequestItem r, Options o) {
+        List<Folder> chain = Items.ancestors(c, r).orElse(List.of(c));
+        Auth auth = RequestPreparer.effectiveAuth(r.request, chain);
+        VariableContext vars = VariableContext.of(workspaceWith(o.globals), c, o.environment);
+        if (o.maskSecrets) {
+            maskSecrets(vars.globals, o.globals);
+            maskSecrets(vars.collection, c.variables);
+            if (o.environment != null) maskSecrets(vars.environment, o.environment.values);
+        }
+        HttpClientCode.Spec spec = HttpClientCode.spec(r.request, auth, vars, o.maskSecrets);
+        md.append("*").append(o.client.label).append("*\n\n")
+                .append(fence(HttpClientCode.generate(o.client, spec), o.client.language)).append("\n\n");
+    }
+
+    private static void maskSecrets(Map<String, String> scope, List<KeyValue> declared) {
+        if (declared == null) return;
+        for (KeyValue kv : declared) {
+            if (kv.key != null && scope.containsKey(kv.key) && ("secret".equals(kv.type) || looksSecret(kv.key))) scope.put(kv.key, MASK);
+        }
+    }
+
+    private static void expectedResults(StringBuilder md, RequestItem r, Options o) {
+        md.append("**Expected results**\n\n");
+        List<TestResult> actual = o.report == null ? null : results(o.report, r);
+        List<String> lines = new ArrayList<>();
+        for (Check ch : r.checks) {
+            if (!ch.enabled) continue;
+            lines.add(expectedLine(ch.describe(), "check", actual, o));
+        }
+        for (String t : testNames(r.testScript)) lines.add(expectedLine(t, "script", actual, o));
+        if (lines.isEmpty()) lines.add((o.checklist && o.report == null ? "- [ ] " : "- ") + "The request succeeds (no assertion defined)");
+        lines.forEach(l -> md.append(l).append('\n'));
+        md.append('\n');
     }
 
     private static String expectedLine(String name, String origin, List<TestResult> actual, Options o) {

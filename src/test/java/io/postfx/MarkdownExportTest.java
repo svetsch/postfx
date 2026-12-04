@@ -95,4 +95,57 @@ class MarkdownExportTest {
         assertTrue(md.contains("TC-04 · Create a comment"));
         assertFalse(md.contains("TC-05"), "only the folder");
     }
+
+    @Test
+    void sectionsAndRequestsCanBeChosen() {
+        Workspace ws = SampleWorkspace.create();
+        Collection c = ws.collections.get(0);
+        java.util.List<RequestItem> all = io.postfx.model.Items.flatten(c);
+        RequestItem second = all.get(1);
+        MarkdownExporter.Options o = new MarkdownExporter.Options();
+        o.summary = false;
+        o.configuration = false;
+        o.requestDetails = false;
+        o.bodies = false;
+        o.includeScripts = false;
+        o.extractedValues = false;
+        o.checklist = false;
+        o.requestIds = java.util.Set.of(second.id);
+        String md = MarkdownExporter.generate(c, null, o);
+
+        assertFalse(md.contains("## Summary"));
+        assertFalse(md.contains("## Configuration"));
+        assertFalse(md.contains("**Request**"));
+        assertFalse(md.contains("<details>"));
+        assertFalse(md.contains("**Result:**"));
+        assertFalse(md.contains("Values passed to the next test cases"));
+        assertTrue(md.contains("#### TC-01 · " + second.name), "only the chosen request, numbered from 1");
+        assertEquals(1, md.split("\n#### ", -1).length - 1, md);
+        assertTrue(md.contains("**Expected results**"));
+        assertEquals(1, MarkdownExporter.selectedRequests(c, o).size());
+        // folders without a chosen request are left out
+        for (io.postfx.model.Item i : c.items) {
+            if (i instanceof Folder f && io.postfx.model.Items.flatten(f).stream().noneMatch(r -> r.id.equals(second.id))) {
+                assertFalse(md.contains("### " + f.name + "\n"), "folder " + f.name + " is left out");
+            }
+        }
+
+        o.requestIds = java.util.Set.of();
+        assertTrue(MarkdownExporter.generate(c, null, o).contains("_No test case selected._"));
+    }
+
+    @Test
+    void cliSectionsOption(@TempDir Path dir) throws Exception {
+        Path coll = dir.resolve("c.json");
+        Files.writeString(coll, io.postfx.engine.JsonUtil.toPrettyJson(io.postfx.engine.JsonUtil.MAPPER.valueToTree(SampleWorkspace.create().collections.get(0))));
+        Path out = dir.resolve("doc.md");
+        assertEquals(0, io.postfx.cli.Cli.main(new String[]{"export-md", coll.toString(), "-o", out.toString(), "--sections", "summary,expected"}));
+        String md = Files.readString(out);
+        assertTrue(md.contains("## Summary"));
+        assertTrue(md.contains("**Expected results**"));
+        assertFalse(md.contains("## Configuration"));
+        assertFalse(md.contains("**Request**"));
+        assertFalse(md.contains("- [ ] "), "no checklist unless asked");
+        assertEquals(2, io.postfx.cli.Cli.main(new String[]{"export-md", coll.toString(), "-o", out.toString(), "--sections", "nope"}));
+    }
 }

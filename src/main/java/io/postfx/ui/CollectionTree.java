@@ -235,13 +235,15 @@ public class CollectionTree extends BorderPane {
             edit.setOnAction(e -> ctx.main().openFolder(f));
             m.getItems().addAll(addReq, addFolder, new SeparatorMenuItem(), run, edit);
             if (f instanceof Collection c) {
+                MenuItem exportPostFx = new MenuItem("Export as PostFX collection…");
+                exportPostFx.setOnAction(e -> Dialogs.exportPostFx(ctx, c));
                 MenuItem exportPostman = new MenuItem("Export as Postman collection…");
                 exportPostman.setOnAction(e -> Dialogs.exportPostman(ctx, c));
                 MenuItem exportJava = new MenuItem("Export as Java tests (JUnit + REST Assured)…");
                 exportJava.setOnAction(e -> Dialogs.exportJava(ctx, c, null));
                 MenuItem exportMd = new MenuItem("Export test document (Markdown)…");
                 exportMd.setOnAction(e -> Dialogs.exportMarkdown(ctx, c, null, null));
-                m.getItems().addAll(new SeparatorMenuItem(), exportPostman, exportJava, exportMd);
+                m.getItems().addAll(new SeparatorMenuItem(), exportPostFx, exportPostman, exportJava, exportMd);
             } else {
                 MenuItem exportJava = new MenuItem("Export folder as Java tests…");
                 exportJava.setOnAction(e -> Dialogs.exportJava(ctx, ctx.collectionOf(f), f));
@@ -252,9 +254,11 @@ public class CollectionTree extends BorderPane {
         } else if (item instanceof RequestItem r) {
             MenuItem open = new MenuItem("Open");
             open.setOnAction(e -> ctx.main().openRequest(r));
-            MenuItem code = new MenuItem("Generate code (cURL / Java)…");
+            MenuItem code = new MenuItem("Code (cURL, Wget, HTTPie, Python…)");
             code.setOnAction(e -> Dialogs.showCode(ctx, r));
-            m.getItems().addAll(open, code, new SeparatorMenuItem());
+            MenuItem doc = new MenuItem("Test document for this request (Markdown)…");
+            doc.setOnAction(e -> MarkdownExportDialog.show(ctx, ctx.collectionOf(r), null, null, java.util.Set.of(r.id)));
+            m.getItems().addAll(open, code, doc, new SeparatorMenuItem());
         }
         MenuItem rename = new MenuItem("Rename (F2)");
         rename.setOnAction(e -> rename(item));

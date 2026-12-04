@@ -524,3 +524,21 @@
     -fx-font-size: 12.5px;
     -fx-text-fill: -pfx-text;
 }
+
+/* {{variable}} completion popup */
+.variable-completion { -fx-background-color: -pfx-surface; -fx-border-color: -pfx-border; -fx-border-width: 1; -fx-effect: dropshadow(gaussian, #00000033, 12, 0, 0, 3); }
+.variable-completion .list-cell { -fx-padding: 5 10 5 10; }
+.variable-completion .completion-name { -fx-font-family: "Consolas", "JetBrains Mono", "Menlo", "Monospaced"; -fx-font-weight: bold; }
+.variable-completion .completion-value { -fx-text-fill: -pfx-muted; -fx-font-family: "Consolas", "JetBrains Mono", "Menlo", "Monospaced"; -fx-font-size: 12px; }
+.variable-completion .completion-scope { -fx-text-fill: -pfx-muted; -fx-font-size: 11px; }
+.variable-completion .list-cell:selected .completion-name, .variable-completion .list-cell:selected .completion-value,
+.variable-completion .list-cell:selected .completion-scope { -fx-text-fill: -pfx-text; }
+
+/* save state: status bar indicator and the label next to a request's Save button */
+.save-state, .save-info { -fx-font-size: 12px; -fx-padding: 1 8 1 8; -fx-background-radius: 10; }
+.save-state.saved, .save-info.saved { -fx-text-fill: #1a7f37; -fx-background-color: #1a7f3714; }
+.save-state.pending, .save-info.pending { -fx-text-fill: #9a6700; -fx-background-color: #d4a72c26; }
+.save-state.error, .save-info.error { -fx-text-fill: #cf222e; -fx-background-color: #cf222e1a; -fx-font-weight: bold; }
+.status-bar .save-state.saved { -fx-text-fill: #1a7f37; }
+.status-bar .save-state.pending { -fx-text-fill: #9a6700; }
+.status-bar .save-state.error { -fx-text-fill: #cf222e; }

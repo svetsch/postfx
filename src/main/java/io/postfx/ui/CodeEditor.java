@@ -40,6 +40,21 @@ public class CodeEditor extends StackPane {
                     + "|(?<TAG></?[\\w:.-]+|/?>)"
                     + "|(?<STRING>\"[^\"]*\"|'[^']*')"
                     + "|(?<VAR>\\{\\{[^{}]+}})");
+    private static final Pattern MARKDOWN = Pattern.compile(
+            "(?m)(?<STRING>^```[^\n]*\\R(.|\\R)*?^```|`[^`\n]+`)"
+                    + "|(?<KEYWORD>^#{1,6} [^\n]*)"
+                    + "|(?<KEY>\\*\\*[^*\n]+\\*\\*)"
+                    + "|(?<LITERAL>^\\s*- \\[[ x]]|[☐✅❌➖])"
+                    + "|(?<COMMENT>^---$|^\\|[-:|]+\\|$|\\||</?details>|</?summary>)"
+                    + "|(?<VAR>\\{\\{[^{}]+}})");
+    /** bash, cmd, PowerShell and Python: # / REM comments, quoted strings, options and variables. */
+    private static final Pattern SHELL = Pattern.compile(
+            "(?m)(?<COMMENT>^\\s*(#|REM )[^\n]*)"
+                    + "|(?<STRING>\"\"\"(.|\\R)*?\"\"\"|@'\\R(.|\\R)*?\\R'@|\"([^\"\\\\\n]|\\\\.)*\"|'([^']|'\\\\'')*')"
+                    + "|(?<VAR>\\{\\{[^{}]+}})"
+                    + "|(?<KEYWORD>(?<![\\w-])--?[A-Za-z][\\w-]*|\\b(curl|wget|http|import|from|print)\\b|Invoke-WebRequest|Get-Item)"
+                    + "|(?<PM>\\$\\w+)"
+                    + "|(?<NUMBER>\\b\\d+\\b)");
     private static final Pattern TEXT = Pattern.compile("(?<VAR>\\{\\{[^{}]+}})");
 
     private final CodeArea area = new CodeArea();
@@ -126,9 +141,11 @@ public class CodeEditor extends StackPane {
 
     static StyleSpans<Collection<String>> compute(String text, String language) {
         Pattern p = switch (language) {
-            case "javascript", "js" -> JS;
+            case "javascript", "js", "java" -> JS;
+            case "bash", "sh", "bat", "powershell", "python" -> SHELL;
             case "json" -> JSON;
             case "xml", "html" -> XML;
+            case "markdown", "md" -> MARKDOWN;
             default -> TEXT;
         };
         Matcher m = p.matcher(text);

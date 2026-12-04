@@ -370,4 +370,74 @@ class ImportExportTest {
             assertTrue(rep.stoppedOnFailure);
         }
     }
+
+    @Test
+    void postFxCollectionRoundTrip(@TempDir Path dir) throws Exception {
+        Workspace ws = SampleWorkspace.create();
+        Collection c = ws.collections.get(0);
+        c.auth = new io.postfx.model.Auth(AuthType.OAUTH2);
+        c.auth.oauth2.clientId = "app";
+        c.auth.oauth2.accessToken = "secret-access-token";
+        c.auth.oauth2.refreshToken = "secret-refresh-token";
+        io.postfx.model.Environment env = new io.postfx.model.Environment("Dev");
+        env.values.add(new io.postfx.model.KeyValue("host", "dev.example.com"));
+        io.postfx.model.KeyValue pwd = new io.postfx.model.KeyValue("password", "p@ss");
+        pwd.type = "secret";
+        env.values.add(pwd);
+
+        io.postfx.io.PostFxFormat.Options o = new io.postfx.io.PostFxFormat.Options();
+        o.environments.add(env);
+        o.removeSecrets = true;
+        String text = io.postfx.io.PostFxFormat.exportText(c, o);
+        JsonNode n = JsonUtil.MAPPER.readTree(text);
+        assertEquals("collection", n.at("/postfx/format").asText());
+        assertEquals(1, n.at("/postfx/version").asInt());
+        assertFalse(text.contains("secret-access-token"), "tokens are removed");
+        assertFalse(text.contains("secret-refresh-token"));
+        assertFalse(text.contains("p@ss"), "secret values are removed");
+        assertEquals("secret-access-token", c.auth.oauth2.accessToken, "the workspace collection is not changed");
+
+        ImportResult r = Importer.importText(text, null);
+        assertEquals("PostFX collection", r.format);
+        Collection back = r.collections.get(0);
+        assertEquals(JsonUtil.MAPPER.valueToTree(stripTokens(c)), JsonUtil.MAPPER.valueToTree(back), "everything else is kept");
+        assertEquals(1, r.environments.size());
+        assertEquals("dev.example.com", r.environments.get(0).values.get(0).value);
+        assertEquals("", r.environments.get(0).values.get(1).value);
+
+        // imported into the workspace it came from: the ids clash and are renewed, the content stays
+        java.util.Set<String> used = new java.util.HashSet<>();
+        io.postfx.io.PostFxFormat.collectIds(c, used);
+        assertTrue(io.postfx.io.PostFxFormat.renewIdsIfUsed(r, used));
+        java.util.Set<String> renewed = new java.util.HashSet<>();
+        io.postfx.io.PostFxFormat.collectIds(back, renewed);
+        assertTrue(renewed.stream().noneMatch(used::contains), "no id is shared any more");
+        assertEquals(Items.flatten(c).size(), Items.flatten(back).size());
+        // into another workspace: the ids are kept
+        ImportResult fresh = Importer.importText(text, null);
+        assertFalse(io.postfx.io.PostFxFormat.renewIdsIfUsed(fresh, java.util.Set.of()));
+        assertEquals(c.id, fresh.collections.get(0).id);
+
+        // tokens can be kept on request, and the legacy bare collection still imports
+        o.removeTokens = false;
+        assertTrue(io.postfx.io.PostFxFormat.exportText(c, o).contains("secret-access-token"));
+        ImportResult bare = Importer.importText(JsonUtil.toPrettyJson(JsonUtil.MAPPER.valueToTree(c)), null);
+        assertEquals("PostFX collection", bare.format);
+        assertEquals(c.name, bare.collections.get(0).name);
+
+        // the CLI converts to the PostFX format
+        Path in = dir.resolve("demo.postman.json");
+        Files.writeString(in, POSTMAN);
+        Path out = dir.resolve("demo.postfx.json");
+        assertEquals(0, io.postfx.cli.Cli.main(new String[]{"convert", in.toString(), "-o", out.toString(), "--to", "postfx"}));
+        ImportResult converted = Importer.importFile(out);
+        assertEquals("PostFX collection", converted.format);
+        assertEquals("Demo", converted.collections.get(0).name);
+    }
+
+    private static Collection stripTokens(Collection c) {
+        Collection copy = JsonUtil.copy(c);
+        copy.auth.oauth2.clearToken();
+        return copy;
+    }
 }
