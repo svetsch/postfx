@@ -98,6 +98,10 @@ jobs:
             *)       CLI="target/native/PostFX/bin/postfx-cli" ;;
           esac
           "$CLI" --version
+          # the scripts must run from the single jar of the image (GraalJS, merged service files, sandbox libraries)
+          OUT=$("$CLI" run src/test/resources/native-smoke.json 2>&1 || true)
+          echo "$OUT"
+          echo "$OUT" | grep -q "native smoke: js st 64 ok" || { echo "::error::the JavaScript engine does not run in the native image"; exit 1; }
 
       - name: Archive
         shell: bash

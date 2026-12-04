@@ -269,18 +269,49 @@
                             </execution>
                         </executions>
                     </plugin>
-                    <!-- runtime jars + application jar in one input folder -->
+                    <!-- one jar with the application and all its runtime dependencies (target/postfx-<version>-all.jar),
+                         also usable on its own with "java -jar" -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-dependency-plugin</artifactId>
+                        <artifactId>maven-shade-plugin</artifactId>
+                        <version>3.6.0</version>
                         <executions>
                             <execution>
-                                <id>jpackage-input</id>
+                                <id>single-jar</id>
                                 <phase>package</phase>
-                                <goals><goal>copy-dependencies</goal></goals>
+                                <goals><goal>shade</goal></goals>
                                 <configuration>
-                                    <outputDirectory>${jpackage.input}</outputDirectory>
-                                    <includeScope>runtime</includeScope>
+                                    <shadedArtifactAttached>true</shadedArtifactAttached>
+                                    <shadedClassifierName>all</shadedClassifierName>
+                                    <createDependencyReducedPom>false</createDependencyReducedPom>
+                                    <filters>
+                                        <filter>
+                                            <artifact>*:*</artifact>
+                                            <excludes>
+                                                <!-- module descriptors of the dependencies: the single jar runs on the class path -->
+                                                <exclude>module-info.class</exclude>
+                                                <exclude>META-INF/versions/*/module-info.class</exclude>
+                                                <exclude>META-INF/*.SF</exclude>
+                                                <exclude>META-INF/*.DSA</exclude>
+                                                <exclude>META-INF/*.RSA</exclude>
+                                                <exclude>META-INF/INDEX.LIST</exclude>
+                                            </excludes>
+                                        </filter>
+                                    </filters>
+                                    <transformers>
+                                        <!-- GraalJS / Truffle find their languages and runtime through service files: merge them -->
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                            <mainClass>${main.class}</mainClass>
+                                            <manifestEntries>
+                                                <!-- Truffle, Jackson and others ship Java version specific classes -->
+                                                <Multi-Release>true</Multi-Release>
+                                                <Class-Path/>
+                                            </manifestEntries>
+                                        </transformer>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheLicenseResourceTransformer"/>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ApacheNoticeResourceTransformer"/>
+                                    </transformers>
                                 </configuration>
                             </execution>
                         </executions>
@@ -296,7 +327,9 @@
                                 <goals><goal>run</goal></goals>
                                 <configuration>
                                     <target>
-                                        <copy file="${project.build.directory}/${project.build.finalName}.jar" todir="${jpackage.input}"/>
+                                        <!-- the input folder holds only the single jar -->
+                                        <delete dir="${jpackage.input}" failonerror="false"/>
+                                        <copy file="${project.build.directory}/${project.build.finalName}-all.jar" tofile="${jpackage.input}/postfx.jar"/>
                                         <delete dir="${jpackage.dest}/${jpackage.name}" failonerror="false"/>
                                         <delete dir="${jpackage.dest}/${jpackage.name}.app" failonerror="false"/>
                                         <mkdir dir="${jpackage.dest}"/>
@@ -329,7 +362,7 @@
                                         <argument>--input</argument>
                                         <argument>${jpackage.input}</argument>
                                         <argument>--main-jar</argument>
-                                        <argument>${project.build.finalName}.jar</argument>
+                                        <argument>postfx.jar</argument>
                                         <argument>--main-class</argument>
                                         <argument>${main.class}</argument>
                                         <argument>--dest</argument>

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.9.0
+- Native image built from a single jar: the application and its libraries are merged into `postfx-<version>-all.jar` (also runnable with `java -jar`), and the image's `app` folder holds this one `postfx.jar` instead of 32 jars (51 MB instead of 76 MB). CI runs a JavaScript smoke test with the packaged command line launcher
 - About box and `--version`: one consistent version. A release build shows its version (e.g. `0.8.1`) and "release 0.8.1 (tag v0.8.1)"; any other build shows `0.8.1-dev (commit)` and "development build, N commits after release 0.8.1", instead of a version and an unrelated tag side by side. The build fails when the commit is tagged with another version than pom.xml, or when pom.xml is older than the last release tag
 - **Variable auto-completion**: typing `{{` (or Ctrl+Space) in any field, table cell, body or script lists the variables in scope with their current value and scope (environment, collection, global, dynamic); ↑ / ↓, Enter / Tab, Esc
 - **Code for HTTP clients** (**</> Code** and request context menu): cURL (bash and Windows cmd), PowerShell, Wget, HTTPie, Python requests, JavaScript fetch, Java HttpClient and raw HTTP, with every variable replaced by its value (environment of your choice), path variables and inherited auth applied, and the variables without a value listed; the client is remembered. Command line: `postfx code <file> --request name --client python`

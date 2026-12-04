@@ -1,0 +1,13 @@
+{
+  "kind": "collection",
+  "name": "Native smoke test",
+  "description": "Run by CI with the packaged postfx-cli: the pre-request script must run (GraalJS and the sandbox libraries are in the image). The request goes to a closed local port, so no network is needed.",
+  "items": [
+    {
+      "kind": "request",
+      "name": "Script engine",
+      "request": { "method": "GET", "url": "http://127.0.0.1:9/smoke" },
+      "preRequestScript": "console.log('native smoke: js ' + /po(st)fx/.exec('postfx')[1] + ' ' + CryptoJS.SHA256('postfx').toString().length + ' ' + _.get({a: {b: 'ok'}}, 'a.b'));"
+    }
+  ]
+}

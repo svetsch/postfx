@@ -71,7 +71,7 @@ mvn -Pnative package -Djpackage.type=deb     # Linux package (deb / rpm)
 mvn -Pnative package -Djpackage.type=dmg     # macOS image (dmg / pkg)
 ```
 
-The `native` profile uses `jpackage` and a jlink-trimmed Java runtime: the target machine needs no Java installation.
+The `native` profile uses `jpackage` and a jlink-trimmed Java runtime: the target machine needs no Java installation. The application and all its libraries are first merged into one jar, `target/postfx-<version>-all.jar` (maven-shade-plugin, service files of GraalJS merged), so the image's `app` folder holds a single `postfx.jar`. That jar also runs on its own with any Java 21: `java -jar target/postfx-<version>-all.jar`.
 Two launchers are produced: `PostFX` (desktop application) and `postfx-cli` (console launcher for the command line).
 Build on the operating system you are targeting.
 
