@@ -50,12 +50,19 @@ public class UiSmoke extends Application {
         items.checks.add(new io.postfx.model.Check(io.postfx.model.CheckSource.STATUS, "", io.postfx.model.CheckOperator.EQUALS, "200"));
         items.checks.add(new io.postfx.model.Check(io.postfx.model.CheckSource.JSON_PATH, "$[0].name", io.postfx.model.CheckOperator.EQUALS, "a"));
         items.testScript = "pm.test('two items', () => pm.expect(pm.response.json()).to.have.lengthOf(2));\npm.test('fails on purpose', () => pm.expect(1).to.eql(2));";
+        items.extractors.add(new io.postfx.model.Extractor("secondName", io.postfx.model.ExtractSource.JSON_PATH, "$[1].name", io.postfx.model.VarScope.COLLECTION));
+        items.extractors.add(new io.postfx.model.Extractor("ids", io.postfx.model.ExtractSource.JSON_PATH, "$[*].id", io.postfx.model.VarScope.COLLECTION));
+        items.extractors.add(new io.postfx.model.Extractor("missing", io.postfx.model.ExtractSource.JSON_PATH, "$[0].price", io.postfx.model.VarScope.COLLECTION));
         local.items.add(items);
         RequestItem xmlOrders = new RequestItem("XML orders", "POST", "{{baseUrl}}/xml");
         xmlOrders.request.body.mode = io.postfx.model.BodyMode.RAW;
         xmlOrders.request.body.rawLanguage = "xml";
         xmlOrders.request.body.raw = "<query><customer id=\"42\"/><status>open</status><limit>10</limit></query>";
         local.items.add(xmlOrders);
+        RequestItem image = new RequestItem("Logo (PNG)", "GET", "{{baseUrl}}/image");
+        local.items.add(image);
+        RequestItem pdf = new RequestItem("Invoice (PDF)", "GET", "{{baseUrl}}/pdf");
+        local.items.add(pdf);
         ws.collections.add(0, local);
         Collection oauth = new Collection("OAuth API");
         oauth.variables.add(new KeyValue("baseUrl", server.url()));
@@ -169,7 +176,47 @@ public class UiSmoke extends Application {
             snap(stage.getScene(), "12-xml.png");
             System.out.println("XML body after Beautify: " + xmlOrders.request.body.raw.replace("\n", "\\n"));
         });
-        step(34500, () -> {
+        step(34000, () -> w.openRequest(image));
+        step(34500, () -> sendAccelerator(stage.getScene()));
+        step(36500, () -> snap(stage.getScene(), "13-image.png"));
+        step(37000, () -> w.openRequest(pdf));
+        step(37500, () -> sendAccelerator(stage.getScene()));
+        step(41000, () -> snap(stage.getScene(), "14-pdf.png"));
+        step(41500, () -> stage.getScene().getRoot().lookupAll(".button").stream()
+                .filter(n -> n instanceof javafx.scene.control.Button b && "›".equals(b.getText()) && b.isVisible() && b.getScene() != null)
+                .findFirst().ifPresent(n -> ((javafx.scene.control.Button) n).fire()));
+        step(43000, () -> {
+            w.setDark(true);
+            snap(stage.getScene(), "15-pdf-page2-dark.png");
+            w.setDark(false);
+        });
+        step(43500, () -> {
+            w.openRequest(items);
+            stage.getScene().getRoot().lookupAll(".tab-pane").forEach(n -> {
+                var tp = (javafx.scene.control.TabPane) n;
+                tp.getTabs().stream().filter(t -> t.getText().startsWith("Extract")).findFirst().ifPresent(t -> tp.getSelectionModel().select(t));
+            });
+        });
+        step(44500, () -> snap(stage.getScene(), "16-extract-test.png"));
+        step(45000, () -> {
+            var s = ws.settings;
+            io.postfx.model.ProxyConfig office = new io.postfx.model.ProxyConfig("Office", "proxy.office.example", 3128);
+            office.username = "alice";
+            s.proxies.add(office);
+            s.proxies.add(new io.postfx.model.ProxyConfig("VPN", "10.8.0.1", 8080));
+            stage.getScene().getRoot().lookupAll(".menu-button").stream()
+                    .filter(n -> n instanceof javafx.scene.control.MenuButton m && m.getText().startsWith("⇄"))
+                    .findFirst().ifPresent(n -> ((javafx.scene.control.MenuButton) n).show());
+        });
+        step(46000, () -> {
+            for (Window win : java.util.List.copyOf(Window.getWindows())) {
+                if (win instanceof javafx.scene.control.ContextMenu m && m.isShowing()) {
+                    snap(m.getScene(), "17-proxy-menu.png");
+                    m.hide();
+                }
+            }
+        });
+        step(46500, () -> {
             System.out.println("Items in sample: " + Items.flatten(ws.collections.get(1)).size());
             System.out.println("Active environment: " + ctx.activeEnvironment.get());
             System.out.println("SMOKE OK");

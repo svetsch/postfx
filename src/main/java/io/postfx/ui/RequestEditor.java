@@ -3,7 +3,6 @@ package io.postfx.ui;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.postfx.engine.ExecutionResult;
 import io.postfx.engine.HttpResult;
-import io.postfx.engine.JsonUtil;
 import io.postfx.engine.RequestPreparer;
 import io.postfx.engine.UrlUtil;
 import io.postfx.engine.VariableContext;
@@ -108,6 +107,7 @@ public class RequestEditor extends BorderPane {
         response.setTabPreference(() -> ctx.workspace.settings.responseTab);
         response.setOnAddCheck(this::addCheckFromResponse);
         response.setOnExtract(this::extractFromResponse);
+        response.setOpener(ctx::openBrowser);
         ctx.activeEnvironment.addListener((o, a, b) -> updateResolved());
         ctx.onEnvironmentsChanged(this::updateResolved);
     }
@@ -226,6 +226,7 @@ public class RequestEditor extends BorderPane {
         tests.setText(item.testScript);
         checks.setChecks(item.checks);
         extractors.setExtractors(item.extractors);
+        extractors.setResponseSource(() -> ctx.lastResponses.get(item.id), this::currentVariables);
         docs.setText(item.description == null ? "" : item.description);
         updateTitle();
         updateBadges();
@@ -401,6 +402,8 @@ public class RequestEditor extends BorderPane {
     private void importCurl(String text) {
         try {
             RequestItem parsed = io.postfx.io.CurlCodec.parse(text);
+            // a command without credentials keeps the auth of the request (by default: inherited from the collection)
+            if (parsed.request.auth.type == AuthType.INHERIT) parsed.request.auth = item.request.auth;
             item.request = parsed.request;
             if (item.name == null || item.name.isBlank() || item.name.equals("New Request")) item.name = parsed.name;
             ctx.status.set("cURL command imported");
@@ -482,6 +485,8 @@ public class RequestEditor extends BorderPane {
         response.show(r);
         checks.showResults(r.tests);
         ctx.writeBack(vars, collection);
+        ctx.rememberResponse(r);
+        extractors.responseChanged();
         addHistory(r);
         long failed = r.failedCount();
         ctx.status.set(r.response == null || r.response.failed() ? "Request failed" :
@@ -493,7 +498,8 @@ public class RequestEditor extends BorderPane {
         HistoryEntry h = new HistoryEntry();
         h.timestamp = System.currentTimeMillis();
         h.name = item.name;
-        h.request = JsonUtil.copy(item.request);
+        // the entry is reopened outside of its collection: keep the auth it inherited
+        h.request = RequestPreparer.withEffectiveAuth(item.request, ctx.ancestorsOf(item));
         if (r.response != null) {
             h.status = r.response.status;
             h.timeMs = r.response.timeMs;

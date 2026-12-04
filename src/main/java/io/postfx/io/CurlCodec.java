@@ -67,7 +67,8 @@ public final class CurlCodec {
         List<String> t = tokenize(command.strip());
         if (t.isEmpty() || !t.get(0).equalsIgnoreCase("curl")) throw new IllegalArgumentException("Not a cURL command");
         Request r = new Request();
-        r.auth = new Auth(AuthType.NONE);
+        // no -u: the request inherits the auth of its folder / collection, like any new request
+        r.auth = new Auth(AuthType.INHERIT);
         String method = null;
         String url = null;
         List<String> data = new ArrayList<>();

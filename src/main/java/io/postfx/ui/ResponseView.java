@@ -1,6 +1,7 @@
 package io.postfx.ui;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.postfx.engine.BodyKind;
 import io.postfx.engine.ConsoleEntry;
 import io.postfx.engine.ExecutionResult;
 import io.postfx.engine.HttpResult;
@@ -37,7 +38,10 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.function.BiConsumer;
 
-/** Shows a response: status line, pretty/raw/tree body, headers, test results, console and the sent request. */
+/**
+ * Shows a response: status line, pretty/raw/tree body (or a preview for images and PDF documents), headers,
+ * test results, console and the sent request.
+ */
 public class ResponseView extends BorderPane {
     private final Label status = new Label();
     private final Label time = new Label();
@@ -47,6 +51,8 @@ public class ResponseView extends BorderPane {
     private final CodeEditor pretty = new CodeEditor("json");
     private final CodeEditor raw = new CodeEditor("text");
     private final JsonTreeView tree = new JsonTreeView();
+    private final MediaViewer media = new MediaViewer();
+    private final ToggleButton previewMode = new ToggleButton("Preview");
     private final StackPane bodyStack = new StackPane();
     private final ToggleGroup bodyMode = new ToggleGroup();
     private final TableView<KeyValue> headers = new TableView<>();
@@ -85,7 +91,7 @@ public class ResponseView extends BorderPane {
         save.setOnAction(e -> {
             if (current == null) return;
             FileChooser fc = new FileChooser();
-            fc.setInitialFileName(current.contentType().contains("json") ? "response.json" : "response.txt");
+            fc.setInitialFileName("response." + BodyKind.extension(current.contentType(), current.bodyBytes));
             File f = fc.showSaveDialog(getScene().getWindow());
             if (f != null) {
                 try {
@@ -110,8 +116,8 @@ public class ResponseView extends BorderPane {
         raw.setWrap(true);
         sent.setEditable(false);
         HBox modes = new HBox(0);
-        for (String m : new String[]{"Pretty", "Raw", "Tree"}) {
-            ToggleButton b = new ToggleButton(m);
+        for (String m : new String[]{"Preview", "Pretty", "Raw", "Tree"}) {
+            ToggleButton b = m.equals("Preview") ? previewMode : new ToggleButton(m);
             b.setToggleGroup(bodyMode);
             b.setUserData(m);
             b.getStyleClass().add("segment");
@@ -122,7 +128,7 @@ public class ResponseView extends BorderPane {
         HBox bodyBar = new HBox(10, modes, treeHint);
         bodyBar.setAlignment(Pos.CENTER_LEFT);
         bodyBar.setPadding(new Insets(4));
-        bodyStack.getChildren().addAll(pretty, raw, tree);
+        bodyStack.getChildren().addAll(pretty, raw, tree, media);
         bodyMode.selectedToggleProperty().addListener((o, a, b) -> {
             if (b == null) {
                 bodyMode.selectToggle(a);
@@ -132,9 +138,13 @@ public class ResponseView extends BorderPane {
             pretty.setVisible(m.equals("Pretty"));
             raw.setVisible(m.equals("Raw"));
             tree.setVisible(m.equals("Tree"));
+            media.setVisible(m.equals("Preview"));
             treeHint.setVisible(m.equals("Tree"));
         });
-        bodyMode.selectToggle(bodyMode.getToggles().get(0));
+        // "Preview" is only offered for images and PDF documents
+        previewMode.setVisible(false);
+        previewMode.setManaged(false);
+        bodyMode.selectToggle(bodyMode.getToggles().get(1));
         BorderPane bodyPane = new BorderPane(bodyStack);
         bodyPane.setTop(bodyBar);
 
@@ -200,6 +210,11 @@ public class ResponseView extends BorderPane {
         status.setText("");
     }
 
+    /** Opens a file URL with the system (used by "Open externally" of the preview). */
+    public void setOpener(java.util.function.Consumer<String> opener) {
+        media.setOpener(opener);
+    }
+
     public void setOnAddCheck(BiConsumer<String, JsonNode> c) {
         tree.setOnAddCheck(c);
     }
@@ -227,6 +242,7 @@ public class ResponseView extends BorderPane {
         consoleTab.setText(r.console.isEmpty() ? "Console" : "Console (" + r.console.size() + ")");
         sent.setText(describe(r.sent));
 
+        if (res == null || res.failed()) showPreview(BodyKind.TEXT, null);
         if (res == null) {
             placeholder.setText(r.skipped ? "Request skipped by the pre-request script" : String.join("\n", r.errors));
             tabs.setVisible(!r.console.isEmpty());
@@ -255,6 +271,18 @@ public class ResponseView extends BorderPane {
         size.setText(humanSize(res.size()));
         headers.getItems().setAll(res.headers);
         String ct = res.contentType();
+        BodyKind kind = BodyKind.of(res);
+        showPreview(kind, res);
+        if (kind.isBinary()) {
+            String summary = "Binary response (" + (ct.isBlank() ? kind.name().toLowerCase() : ct) + ", " + humanSize(res.size())
+                    + "): see Preview, or Save… it to a file";
+            pretty.setLanguage("text");
+            pretty.setText(summary);
+            raw.setText(summary);
+            tree.setJson(null);
+            selectTab(r, failed);
+            return;
+        }
         JsonNode json = res.json();
         boolean xml = json == null && (ct.contains("xml") || io.postfx.engine.XmlUtil.looksLikeXml(res.body)) && !ct.contains("html");
         String lang = json != null ? "json" : xml || ct.contains("html") ? "xml" : "text";
@@ -265,6 +293,20 @@ public class ResponseView extends BorderPane {
         raw.setText(res.body);
         tree.setJson(json);
         selectTab(r, failed);
+    }
+
+    /** Offers the Preview for images and PDF documents and selects it; back to Pretty for text responses. */
+    private void showPreview(BodyKind kind, HttpResult res) {
+        boolean binary = kind.isBinary();
+        previewMode.setVisible(binary);
+        previewMode.setManaged(binary);
+        if (binary) {
+            media.show(res.bodyBytes, res.header("Content-Type"), kind);
+            bodyMode.selectToggle(previewMode);
+        } else {
+            media.clear();
+            if (previewMode.isSelected()) bodyMode.selectToggle(bodyMode.getToggles().get(1));
+        }
     }
 
     public void setTabPreference(java.util.function.Supplier<String> preference) {

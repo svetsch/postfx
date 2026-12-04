@@ -148,12 +148,7 @@ Each check appears in **Test Results** next to the `pm.test` results, and a ✔ 
 `$.data.items[0].id`, `data.items[0].id`, `$[0].name`, `items[-1]` (last), `items[*].id` (all ids, combine with contains), `items.length`, `$['key with spaces']`.
 
 ## Extractors
-An extractor copies a value of the response into a variable after each response:
-- `token` = JSON path `$.access_token` into **environment**
-- `location` = Header `Location`
-- `orderId` = Body regex `"id":\s*(\d+)` (first group)
-
-The next requests use them as `{{token}}`, `{{orderId}}`…
+An extractor copies a value of the response into a variable after each response, e.g. `token` = JSON path `$.access_token`. The next requests use it as `{{token}}`. See **Extractors** for examples and how to test them on the last response.
 
 ## Without typing paths
 Send the request, open **Body > Tree** in the response, right-click any value and choose **Add check** or **Extract into a variable**.
@@ -163,6 +158,79 @@ Send the request, open **Body > Tree** in the response, right-click any value an
 2. Collection auth = Bearer `{{token}}`
 3. `GET /me` – check `JSON path id exists`
 4. Run the collection in the **Runner**: login runs first and every following request is authenticated.
+
+# Extractors
+An extractor runs after the response (after the scripts and checks) and stores one value of it in a variable. This is how request chains are built without code: log in, extract the token, use `{{token}}` in the next requests.
+
+Each extractor has:
+- **Variable**: the name to store into, used later as `{{name}}`.
+- **Source**: JSON path, Header, Body regex (group 1), Status code or Whole body.
+- **Expression**: the path, header name or regex. It may contain `{{variables}}`, e.g. `$.orders[{{index}}].id`.
+- **Scope**: environment (default), collection or global. With no active environment, an environment value only lives until the end of the send or Runner run: select an environment (or use the collection scope) to keep it.
+
+Disabled extractors (unticked) are kept but not applied. When nothing matches, the variable is left unchanged and a warning appears in the **Console**.
+
+## Example response
+The examples below are evaluated on this response of `POST /orders`:
+```
+HTTP/1.1 201 Created
+Location: /orders/1002
+Content-Type: application/json
+
+{
+  "access_token": "eyJhbGciOiJIUzI1NiJ9.e30.sig",
+  "expires_in": 3600,
+  "user": { "id": 7, "name": "Ada Lovelace", "roles": ["admin", "dev"] },
+  "orders": [
+    { "id": 1001, "status": "paid" },
+    { "id": 1002, "status": "pending" }
+  ],
+  "next page": null
+}
+```
+
+## JSON path examples
+- `$.access_token` → `eyJhbGciOiJIUzI1NiJ9.e30.sig`
+- `user.id` → `7` (the leading `$.` is optional)
+- `$.user.roles[0]` → `admin`
+- `$.orders[-1].id` → `1002` (negative indexes count from the end)
+- `$.orders[{{index}}].status` → `pending` when the variable `index` is `1`
+- `$.orders.length` → `2`
+- `$.orders[*].id` → `[1001,1002]` (arrays and objects are stored as JSON text)
+- `$.user` → `{"id":7,"name":"Ada Lovelace","roles":["admin","dev"]}`
+- `$['next page']` → `null` (quote keys with spaces or dots)
+- `$.missing` → nothing: the variable is not changed
+
+## Other sources
+- **Header** `location` → `/orders/1002` (header names ignore case)
+- **Body regex** `"status":\s*"(\w+)"` → `paid`: the first match in the body, group 1 (the whole match when the regex has no group)
+- **Status code** → `201`
+- **Whole body** → the full response text, e.g. to send it again in a later request
+
+## Test on the last response
+The **Extract** tab evaluates every extractor on the last response of the request (from **Send** or from a **Runner** run) and shows the value it would store under each line: ✔ `orderId = 1002`, or ✘ with the reason (not JSON, nothing at this path, no match, invalid regex…). The result follows what you type, so a path can be tuned without sending the request again. **▶ Test on last response** evaluates them again, e.g. after changing a variable used in an expression. The test stores nothing: variables are only set when the request is sent. Last responses are kept while PostFX is open.
+
+Tip: send the request, open **Body > Tree**, right-click a value and choose **Extract into a variable**: the path is filled in for you.
+
+## How extractors are saved
+Extractors are part of the request in the workspace file and in exported collections (Postman exports also get equivalent test script code):
+```
+"extractors": [
+  { "enabled": true, "variable": "token",   "source": "JSON_PATH", "expression": "$.access_token", "scope": "ENVIRONMENT" },
+  { "enabled": true, "variable": "orderId", "source": "JSON_PATH", "expression": "$.orders[-1].id", "scope": "COLLECTION" },
+  { "enabled": true, "variable": "orderUrl", "source": "HEADER",   "expression": "Location",       "scope": "ENVIRONMENT" },
+  { "enabled": true, "variable": "status",  "source": "BODY_REGEX", "expression": "\"status\":\\s*\"(\\w+)\"", "scope": "ENVIRONMENT" }
+]
+```
+Sources: `JSON_PATH`, `HEADER`, `BODY_REGEX`, `STATUS`, `BODY`. Scopes: `ENVIRONMENT`, `COLLECTION`, `GLOBAL`.
+
+## The same in a script
+An extractor is a shortcut for a test script line:
+```
+pm.environment.set("token", pm.response.json().access_token);
+pm.collectionVariables.set("orderId", pm.response.json().orders.at(-1).id);
+pm.environment.set("orderUrl", pm.response.headers.get("Location"));
+```
 
 # Scripts
 Pre-request and test scripts are JavaScript (ES2022) with the Postman `pm` API, so most Postman scripts run unchanged. Scripts run in an isolated sandbox without file or Java access.
@@ -331,6 +399,28 @@ java -jar postfx.jar run collection.json --reporter-md test-report.md
 ```
 The exit code is 0 when every test passed and 1 otherwise. Run `java -jar postfx.jar help` for all options.
 
+# Proxies
+Requests (and OAuth 2.0 / OpenID Connect token requests) can go through an HTTP proxy. The **⇄** button of the toolbar shows the proxy in use and switches between:
+- **No proxy**: always connect directly.
+- **System proxy** (default): the proxy configured in the operating system, or `-Dhttp.proxyHost` / `-Dhttps.proxyHost` when given to Java.
+- one of your **saved proxies**, e.g. "Office" and "VPN", to switch between networks in one click.
+
+## Managing proxies
+**⇄ › Manage proxies…** (or **Settings › Proxies…**) lists the saved configurations: **+ Add**, **Duplicate**, **Remove**, and choose the **Active proxy** at the top. Each configuration has:
+- **Name**, **Host** and **Port** of the proxy. It is an HTTP proxy, also used for `https://` URLs (CONNECT tunnel).
+- **User name** and **Password** when the proxy asks for authentication (407), with Basic authentication (NTLM and Kerberos proxies are not supported). They are only sent to the proxy, never to the API.
+- **No proxy for**: hosts reached directly, separated by commas: `localhost, 127.0.0.1, *.internal, .corp.example, <local>` (`*` is a wildcard, `*.internal` and `.corp.example` also match the domain itself, `<local>` matches names without a dot).
+
+**Test** sends a GET request to the test URL through the selected configuration and shows the status or the error. Proxies are saved in the settings of the workspace file.
+
+## Command line
+```
+postfx-cli run collection.json --proxy proxy.corp:3128
+postfx-cli run collection.json --proxy http://user:password@proxy.corp:3128 --proxy-bypass "localhost, *.internal"
+postfx-cli run collection.json --no-proxy
+```
+Without these options the command line uses the system proxy. Encode special characters of the password (`@` → `%40`).
+
 # Keyboard shortcuts
 - **Ctrl+Enter** – send the current request
 - **Ctrl+S** – save
@@ -348,6 +438,9 @@ The resolved URL under the URL bar shows "(undefined variables)". Check that the
 
 ## SSL errors
 For self-signed certificates disable **Settings > Verify SSL certificates** (or use `-k` on the command line).
+
+## Proxy errors
+"Proxy authentication required (407)": check the user name and password of the proxy (**⇄ › Manage proxies…**). "Connection refused" or "timed out" for every request: the active proxy is not reachable from this network, switch to another one or to **No proxy**. A local server answers through the proxy by mistake: add its host to **No proxy for**.
 
 ## Script errors
 Errors are listed in the response **Console** with the line number. Scripts are stopped after the script timeout (Settings).

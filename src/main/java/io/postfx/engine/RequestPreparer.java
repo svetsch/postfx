@@ -36,6 +36,16 @@ public final class RequestPreparer {
         return new Auth(AuthType.NONE);
     }
 
+    /**
+     * Copy of the request whose inherited auth is replaced by the auth of its folders / collection, for a request
+     * that leaves its collection (history entry, code export): it keeps authenticating the same way on its own.
+     */
+    public static Request withEffectiveAuth(Request request, List<Folder> ancestors) {
+        Request copy = JsonUtil.copy(request);
+        if (copy.auth == null || copy.auth.type == AuthType.INHERIT) copy.auth = JsonUtil.copy(effectiveAuth(request, ancestors));
+        return copy;
+    }
+
     public static ResolvedRequest prepare(Request request, Auth auth, VariableContext vars) {
         ResolvedRequest r = new ResolvedRequest();
         r.method = vars.resolve(request.method == null || request.method.isBlank() ? "GET" : request.method.trim()).toUpperCase();
@@ -95,15 +105,15 @@ public final class RequestPreparer {
         switch (auth.type) {
             case BASIC -> {
                 String cred = vars.resolve(auth.username) + ":" + vars.resolve(auth.password);
-                r.setHeaderIfAbsent("Authorization", "Basic " + Base64.getEncoder().encodeToString(cred.getBytes(StandardCharsets.UTF_8)));
+                authHeader(r, auth, "Authorization", "Basic " + Base64.getEncoder().encodeToString(cred.getBytes(StandardCharsets.UTF_8)));
             }
-            case BEARER -> r.setHeaderIfAbsent("Authorization", "Bearer " + vars.resolve(auth.token));
+            case BEARER -> authHeader(r, auth, "Authorization", "Bearer " + vars.resolve(auth.token));
             case APIKEY -> {
                 String k = vars.resolve(auth.apiKey);
                 String v = vars.resolve(auth.apiValue);
                 if (k == null || k.isBlank()) return;
                 if ("query".equalsIgnoreCase(auth.apiIn)) r.url = UrlUtil.appendQueryParam(r.url, k, v);
-                else r.setHeaderIfAbsent(k, v);
+                else authHeader(r, auth, k, v);
             }
             case OAUTH2, OIDC -> {
                 var o = auth.oauth2;
@@ -117,10 +127,24 @@ public final class RequestPreparer {
                     r.url = UrlUtil.appendQueryParam(r.url, name, token);
                 } else {
                     String prefix = o.headerPrefix == null ? "" : vars.resolve(o.headerPrefix).strip();
-                    r.setHeaderIfAbsent("Authorization", prefix.isEmpty() ? token : prefix + " " + token);
+                    authHeader(r, auth, "Authorization", prefix.isEmpty() ? token : prefix + " " + token);
                 }
             }
             default -> { }
+        }
+    }
+
+    /**
+     * Adds the header built by the auth. A header of the same name typed in the Headers tab wins (as in Postman), but
+     * only when it has a value: an empty one (e.g. an imported OpenAPI header parameter) no longer hides the auth
+     * inherited from the folder or collection.
+     */
+    private static void authHeader(ResolvedRequest r, Auth auth, String name, String value) {
+        String existing = r.header(name);
+        if (existing == null || existing.isBlank()) {
+            r.setHeader(name, value);
+        } else {
+            r.warnings.add("The '" + name + "' header of the request is sent instead of the one of the " + auth.type.label + " auth");
         }
     }
 

@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 
-/** Tiny local API used by the tests: /login, /me, /echo, /items. */
+/** Tiny local API used by the tests: /login, /me, /echo, /items, /xml, /image (PNG), /pdf. */
 public class TestServer implements AutoCloseable {
     private final HttpServer server;
 
@@ -48,6 +48,8 @@ public class TestServer implements AutoCloseable {
             ex.getResponseBody().write(b);
             ex.close();
         });
+        server.createContext("/image", ex -> sendBytes(ex, "image/png", png()));
+        server.createContext("/pdf", ex -> sendBytes(ex, "application/pdf", pdf()));
         oauth();
         server.start();
     }
@@ -166,6 +168,55 @@ public class TestServer implements AutoCloseable {
 
     public String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    private static void sendBytes(HttpExchange ex, String contentType, byte[] b) throws IOException {
+        ex.getResponseHeaders().add("Content-Type", contentType);
+        ex.sendResponseHeaders(200, b.length);
+        ex.getResponseBody().write(b);
+        ex.close();
+    }
+
+    /** A 480 x 300 PNG with a gradient, a circle and some text. */
+    static byte[] png() throws IOException {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(480, 300, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setPaint(new java.awt.GradientPaint(0, 0, new java.awt.Color(0xff6c37), 480, 300, new java.awt.Color(0x0969da)));
+        g.fillRoundRect(0, 0, 480, 300, 40, 40);
+        g.setColor(java.awt.Color.WHITE);
+        g.fillOval(40, 60, 180, 180);
+        g.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 34));
+        g.drawString("PostFX", 250, 160);
+        g.dispose();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", out);
+        return out.toByteArray();
+    }
+
+    /** A two-page A4 PDF. */
+    static byte[] pdf() throws IOException {
+        try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            var font = new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA_BOLD);
+            for (int i = 1; i <= 2; i++) {
+                var page = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+                d.addPage(page);
+                try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(d, page)) {
+                    cs.setNonStrokingColor(new java.awt.Color(0xff6c37));
+                    cs.addRect(72, 640, 451, 120);
+                    cs.fill();
+                    cs.beginText();
+                    cs.setNonStrokingColor(java.awt.Color.BLACK);
+                    cs.setFont(font, 26);
+                    cs.newLineAtOffset(72, 600);
+                    cs.showText("Invoice 2026-" + (40 + i) + "  -  page " + i + " of 2");
+                    cs.endText();
+                }
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            d.save(out);
+            return out.toByteArray();
+        }
     }
 
     private static void send(HttpExchange ex, int code, String json) throws IOException {

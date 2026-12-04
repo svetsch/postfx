@@ -291,6 +291,7 @@ public class RunnerView extends BorderPane {
 
                 @Override
                 public void onRequestDone(ExecutionResult r) {
+                    ctx.rememberResponse(r); // the Extract tab of the request can test on it
                     Platform.runLater(() -> {
                         done[0]++;
                         if (!r.passed()) failures[0]++;

@@ -54,6 +54,9 @@ public final class Cli {
                   --timeout <ms>                       request timeout (default 30000)
                   --bail                               stop on the first failure
                   -k, --insecure                       do not verify SSL certificates
+                  --proxy <[user:password@]host:port>  send the requests through this HTTP proxy
+                  --proxy-bypass <hosts>               hosts reached directly (default: localhost, 127.0.0.1)
+                  --no-proxy                           connect directly (default: system proxy settings)
                   --reporter-junit <file>              write a JUnit XML report
                   --reporter-json <file>               write a JSON report
                   --reporter-md <file>                 write a Markdown test report
@@ -125,6 +128,7 @@ public final class Cli {
         Settings settings = new Settings();
         String folder = null, junit = null, json = null, exportEnv = null, markdown = null;
         List<String> envVars = new ArrayList<>();
+        String proxyBypass = null;
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
                 case "-e", "--environment" -> env = loadEnvironment(value(args, i++));
@@ -137,6 +141,17 @@ public final class Cli {
                 case "--timeout", "--timeout-request" -> settings.timeoutMs = Integer.parseInt(value(args, i++));
                 case "--bail" -> opts.stopOnFailure = true;
                 case "-k", "--insecure" -> settings.verifySsl = false;
+                case "--proxy" -> {
+                    io.postfx.model.ProxyConfig p = io.postfx.model.ProxyConfig.parse(value(args, i++));
+                    if (proxyBypass != null) p.bypass = proxyBypass;
+                    settings.proxies = new ArrayList<>(List.of(p));
+                    settings.proxy = p.id;
+                }
+                case "--proxy-bypass" -> {
+                    proxyBypass = value(args, i++);
+                    if (settings.activeProxy() != null) settings.activeProxy().bypass = proxyBypass;
+                }
+                case "--no-proxy" -> settings.proxy = Settings.PROXY_NONE;
                 case "--reporter-junit" -> junit = value(args, i++);
                 case "--reporter-json" -> json = value(args, i++);
                 case "--reporter-md" -> markdown = value(args, i++);

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+- **Proxies**: several named proxy configurations (host, port, user name / password for Basic proxy authentication, "No proxy for" list with wildcards), switched from the new **⇄** toolbar button or **Settings › Proxies…**, with a **Test** button; "No proxy" and "System proxy" (default: the operating system proxy). Command line: `--proxy [user:password@]host:port`, `--proxy-bypass`, `--no-proxy`
+- **Response preview** for images (PNG, JPEG, GIF, BMP, TIFF) and PDF documents (page navigation, zoom, fit, Ctrl + mouse wheel), detected from the Content-Type or the first bytes; **Open externally** opens any response in the system viewer; **Save…** suggests the right file extension
+- **Test extractors on the last response**: the Extract tab shows the value each extractor would store from the last response of the request (Send or Runner), live while typing, or why nothing matches; nothing is stored
+- New **Extractors** chapter in the guide and the README: example response, JSON path / header / regex examples with their results, the saved JSON form and the equivalent script
+- Collection names are shown in bold in the sidebar
+- Fixes for auth inherited from the folder or collection:
+  - an empty `Authorization` (or API key) header, e.g. from an OpenAPI header parameter, no longer hides the inherited auth; OpenAPI `Authorization` header parameters are ignored as the specification requires; a request header with a value still wins, with a warning in the Console
+  - pasting a cURL command into a request keeps its auth when the command has no credentials, and new requests from cURL inherit
+  - requests reopened from the History keep the auth they inherited
+  - Insomnia imports keep folder authentication
+- Fix: changing the request timeout in the settings now also applies to the connection timeout without restarting
+
 ## 0.7.0
 - Pretty layout for XML as well as JSON: XML responses are indented in the Pretty view (and in the runner and Markdown exports), **Beautify** formats XML request bodies; attribute order, namespaces, comments and CDATA are preserved, DTDs / external entities are refused
 - **Markdown test document** export for a collection or folder: summary table, configuration, one test case per request with the request details and the expected results (checks and `pm.test` names) as a checklist, extracted values; secrets masked. After a run, a Markdown **test report** adds the actual results. Also on the command line (`export-md`, `run --reporter-md`)

@@ -289,6 +289,9 @@ public final class OpenApiImporter {
             String pname = p.path("name").asText();
             String value = paramExample(p);
             boolean required = p.path("required").asBoolean(false);
+            // OpenAPI: an "Authorization" header parameter SHALL be ignored, it is described by the security scheme
+            // (an empty header would hide the auth inherited from the collection)
+            if (in.equals("header") && pname.equalsIgnoreCase("Authorization")) continue;
             KeyValue kv = new KeyValue(pname, value);
             kv.description = p.path("description").asText(null);
             switch (in) {

@@ -1,5 +1,8 @@
 package io.postfx.ui;
 
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.ToggleGroup;
 import io.postfx.engine.HttpResult;
 import io.postfx.engine.ResolvedRequest;
 import io.postfx.engine.VariableResolver;
@@ -203,6 +206,12 @@ public class MainWindow {
         ctx.activeEnvironment.addListener((o, a, b) -> envCombo.setValue(b));
         ctx.onEnvironmentsChanged(this::refreshEnvCombo);
 
+        MenuButton proxy = new MenuButton();
+        proxy.setTooltip(new Tooltip("Proxy used to send requests"));
+        proxy.setOnShowing(e -> fillProxyMenu(proxy));
+        updateProxyButton(proxy);
+        ctx.status.addListener((o, a, b) -> updateProxyButton(proxy));
+
         Button look = new Button("👁");
         look.setTooltip(new Tooltip("Quick look at the variables in scope"));
         look.setOnAction(e -> quickLook(look));
@@ -212,7 +221,42 @@ public class MainWindow {
         Button help = new Button("?");
         help.setTooltip(new Tooltip("User guide (F1)"));
         help.setOnAction(e -> HelpWindow.show(stage, null));
-        return new ToolBar(newReq, imp, runner, grow, envCombo, look, settings, help);
+        return new ToolBar(newReq, imp, runner, grow, proxy, envCombo, look, settings, help);
+    }
+
+    private void updateProxyButton(MenuButton b) {
+        var s = ctx.workspace.settings;
+        b.setText("⇄ " + s.proxyLabel());
+        b.getStyleClass().remove("proxy-on");
+        if (s.activeProxy() != null) b.getStyleClass().add("proxy-on");
+    }
+
+    /** Quick switch between "No proxy", "System proxy" and the saved proxies. */
+    private void fillProxyMenu(MenuButton b) {
+        var s = ctx.workspace.settings;
+        ToggleGroup group = new ToggleGroup();
+        b.getItems().clear();
+        for (String id : ProxiesDialog.choices(s.proxies)) {
+            RadioMenuItem item = new RadioMenuItem(ProxiesDialog.choiceConverter(s.proxies).toString(id));
+            item.setToggleGroup(group);
+            item.setSelected(id.equals(s.proxy) || (id.equals(io.postfx.model.Settings.PROXY_SYSTEM)
+                    && s.activeProxy() == null && !io.postfx.model.Settings.PROXY_NONE.equals(s.proxy)));
+            item.setOnAction(e -> {
+                s.proxy = id;
+                ctx.changed();
+                ctx.status.set("Proxy: " + s.proxyLabel());
+                updateProxyButton(b);
+            });
+            b.getItems().add(item);
+            if (id.equals(io.postfx.model.Settings.PROXY_SYSTEM) && !s.proxies.isEmpty()) b.getItems().add(new SeparatorMenuItem());
+        }
+        b.getItems().add(new SeparatorMenuItem());
+        MenuItem manage = new MenuItem("Manage proxies…");
+        manage.setOnAction(e -> {
+            ProxiesDialog.show(ctx);
+            updateProxyButton(b);
+        });
+        b.getItems().add(manage);
     }
 
     private boolean refreshingEnv;

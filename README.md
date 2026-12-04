@@ -7,11 +7,43 @@ An API client and test runner built with **Java 21 + OpenJFX**, compatible with 
 - **Requests**: all methods, query/path params, headers, raw / form / multipart / GraphQL / binary bodies, Basic / Bearer / API key / **OAuth 2.0** auth (all grant types, PKCE, automatic refresh) with inheritance from folders and collections, cookies, history, cURL paste.
 - **Variables**: global, collection, environment, iteration data and local scopes (Postman precedence), dynamic variables (`{{$guid}}`, `{{$timestamp}}`…), resolved URL preview.
 - **Scripts**: pre-request and test scripts in JavaScript (GraalJS, sandboxed) with the Postman `pm` API: `pm.test`, `pm.expect` (chai), `pm.response.to.have…`, `pm.environment/collectionVariables/globals/variables`, `pm.sendRequest`, `pm.execution.setNextRequest/skipRequest`, `CryptoJS`, lodash subset, `xml2Json`, JSON schema, legacy `tests[]` / `postman.*`.
-- **No-code checks and extractors**: assert on status / time / headers / JSON paths / body, and extract response values into variables to chain requests. Right-click a value in the response JSON tree to create them.
+- **No-code checks and extractors**: assert on status / time / headers / JSON paths / body, and extract response values into variables to chain requests (see [Extractors](#extractors)). Right-click a value in the response JSON tree to create them; test extractors on the last response without sending again.
+- **Proxies**: several named HTTP proxy configurations (authentication, bypass list) switched from the toolbar, or the system proxy; `--proxy` on the command line.
+- **Response preview**: images (PNG, JPEG, GIF, BMP, TIFF) and PDF documents (page navigation, zoom) are shown in the response, other formats open in the system viewer.
 - **Runner (test chains)**: ordered selection, iterations, CSV/JSON data files, delay, stop on failure, `setNextRequest` loops; JUnit XML / JSON / text reports.
 - **Import**: Postman collection v2.0/v2.1, environments and globals, OpenAPI 3.x and Swagger 2.0 (JSON/YAML, from a file or a URL), Insomnia v4, HAR, cURL. OpenAPI imports generate example bodies, status checks and JSON schema tests.
 - **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **Markdown test documents** (test plan with expected results, or test report with actual results).
 - **Command line** for CI, **help** window with a full guide, snippet library, example collection, light and dark themes, About box with version and commit.
+
+## Extractors
+
+An extractor stores one value of a response in a variable, so the next requests can use it as `{{name}}`. Given this response:
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiJ9.e30.sig",
+  "user": { "id": 7, "roles": ["admin", "dev"] },
+  "orders": [ { "id": 1001, "status": "paid" }, { "id": 1002, "status": "pending" } ]
+}
+```
+
+| Variable | Source | Expression | Stored value |
+|---|---|---|---|
+| `token` | JSON path | `$.access_token` | `eyJhbGciOiJIUzI1NiJ9.e30.sig` |
+| `userId` | JSON path | `user.id` | `7` |
+| `lastOrder` | JSON path | `$.orders[-1].id` | `1002` |
+| `orderIds` | JSON path | `$.orders[*].id` | `[1001,1002]` |
+| `orderCount` | JSON path | `$.orders.length` | `2` |
+| `orderUrl` | Header | `Location` | the header value |
+| `status` | Body regex | `"status":\s*"(\w+)"` | `paid` (first match, group 1) |
+
+In the workspace file and exported collections an extractor looks like this:
+
+```json
+{ "enabled": true, "variable": "token", "source": "JSON_PATH", "expression": "$.access_token", "scope": "ENVIRONMENT" }
+```
+
+The **Extract** tab shows, under each extractor, the value it would store from the last response of the request (from Send or the Runner), and updates it as you type. The guide (**F1 › Extractors**) has the complete reference.
 
 ## Build and run
 
@@ -84,8 +116,8 @@ mvn exec:java -Dexec.classpathScope=test -Dexec.mainClass=io.postfx.UiSmoke -Dex
 To publish a release, set the version in `pom.xml`, add a section to `CHANGELOG.md`, then push a matching tag:
 
 ```bash
-git tag v0.7.0
-git push origin v0.7.0
+git tag v0.8.0
+git push origin v0.8.0
 ```
 
 The workflow checks that the tag matches the pom version and creates the GitHub Release with the release notes from the changelog and the Windows native archive (`postfx-<version>-windows-x64.zip`).

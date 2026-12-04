@@ -1,14 +1,22 @@
 package io.postfx.engine;
 
 import io.postfx.model.KeyValue;
+import io.postfx.model.ProxyConfig;
 import io.postfx.model.Settings;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
+import java.io.IOException;
+import java.net.Authenticator;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
+import java.net.InetSocketAddress;
+import java.net.PasswordAuthentication;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,6 +46,10 @@ public class HttpEngine {
         if (System.getProperty("jdk.httpclient.allowRestrictedHeaders") == null) {
             System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
         }
+        // Proxies asking for Basic authentication of HTTPS tunnels (CONNECT): the JDK refuses it by default
+        if (System.getProperty("jdk.http.auth.tunneling.disabledSchemes") == null) {
+            System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
+        }
     }
 
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
@@ -48,13 +60,17 @@ public class HttpEngine {
     }
 
     private HttpClient client(Settings s) {
-        String key = s.followRedirects + "|" + s.verifySsl;
+        ProxyConfig proxy = s.activeProxy();
+        String proxyKey = proxy != null ? proxy.host + "|" + proxy.port + "|" + proxy.username + "|" + proxy.password + "|" + proxy.bypass
+                : Settings.PROXY_NONE.equals(s.proxy) ? Settings.PROXY_NONE : Settings.PROXY_SYSTEM;
+        String key = s.followRedirects + "|" + s.verifySsl + "|" + s.timeoutMs + "|" + proxyKey;
         return clients.computeIfAbsent(key, k -> {
             HttpClient.Builder b = HttpClient.newBuilder()
                     .version(HttpClient.Version.HTTP_1_1)
                     .connectTimeout(Duration.ofMillis(Math.max(1000, s.timeoutMs)))
                     .cookieHandler(cookies)
                     .followRedirects(s.followRedirects ? HttpClient.Redirect.NORMAL : HttpClient.Redirect.NEVER);
+            configureProxy(b, s, proxy);
             if (!s.verifySsl) {
                 b.sslContext(trustAll());
                 SSLParameters p = new SSLParameters();
@@ -63,6 +79,41 @@ public class HttpEngine {
             }
             return b.build();
         });
+    }
+
+    /**
+     * No proxy, the system / JVM proxy (the default selector, which follows {@code -Dhttp.proxyHost} and, with
+     * {@code java.net.useSystemProxies}, the operating system), or a saved proxy with its bypass list and credentials.
+     */
+    private static void configureProxy(HttpClient.Builder b, Settings s, ProxyConfig p) {
+        if (p == null) {
+            if (Settings.PROXY_NONE.equals(s.proxy)) b.proxy(HttpClient.Builder.NO_PROXY);
+            else b.proxy(ProxySelector.getDefault() == null ? HttpClient.Builder.NO_PROXY : ProxySelector.getDefault());
+            return;
+        }
+        Proxy httpProxy = new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(p.host.strip(), p.port));
+        b.proxy(new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                return List.of(p.bypasses(uri.getHost()) ? Proxy.NO_PROXY : httpProxy);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
+                // the request fails with the connection error
+            }
+        });
+        if (p.hasCredentials()) {
+            String user = p.username;
+            char[] password = (p.password == null ? "" : p.password).toCharArray();
+            b.authenticator(new Authenticator() {
+                @Override
+                protected PasswordAuthentication getPasswordAuthentication() {
+                    // only the proxy: server credentials come from the request's auth
+                    return getRequestorType() == RequestorType.PROXY ? new PasswordAuthentication(user, password) : null;
+                }
+            });
+        }
     }
 
     public HttpResult send(ResolvedRequest r, Settings s) {
@@ -133,6 +184,9 @@ public class HttpEngine {
         }
         if (t instanceof java.net.ConnectException) {
             return "Connection refused" + (msg != null && !msg.isBlank() ? ": " + msg : "");
+        }
+        if (msg != null && msg.contains("407")) {
+            return "Proxy authentication required (407): check the user name and password of the proxy in Settings";
         }
         if (t instanceof java.nio.channels.UnresolvedAddressException || t instanceof java.net.UnknownHostException) {
             return "Could not resolve host";

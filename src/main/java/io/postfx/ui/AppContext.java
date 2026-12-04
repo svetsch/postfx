@@ -40,6 +40,19 @@ public class AppContext {
     });
     public final ObjectProperty<Environment> activeEnvironment = new SimpleObjectProperty<>();
     public final StringProperty status = new SimpleStringProperty("Ready");
+    /** Last response of each request (by id), from Send or a Runner run, kept for this session (most recent 50). */
+    public final java.util.Map<String, io.postfx.engine.HttpResult> lastResponses = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, io.postfx.engine.HttpResult> eldest) {
+                    return size() > 50;
+                }
+            });
+
+    /** Remembers the response of an execution so extractors can be tested on it later. */
+    public void rememberResponse(io.postfx.engine.ExecutionResult r) {
+        if (r != null && r.requestId != null && r.response != null && !r.response.failed()) lastResponses.put(r.requestId, r.response);
+    }
 
     private final List<Runnable> treeListeners = new ArrayList<>();
     private final List<Runnable> environmentListeners = new ArrayList<>();

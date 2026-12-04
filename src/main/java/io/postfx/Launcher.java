@@ -13,6 +13,10 @@ public final class Launcher {
         if (System.getProperty("polyglot.engine.WarnInterpreterOnly") == null) {
             System.setProperty("polyglot.engine.WarnInterpreterOnly", "false");
         }
+        // "System proxy" (the default proxy setting) follows the proxy configured in the operating system
+        if (System.getProperty("java.net.useSystemProxies") == null) {
+            System.setProperty("java.net.useSystemProxies", "true");
+        }
         if (args.length > 0) {
             System.exit(Cli.main(args));
         }

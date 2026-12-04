@@ -29,6 +29,34 @@ public final class ExtractorEvaluator {
         };
     }
 
+    /** Outcome of a dry run: the value the extractor would store, or why it would store nothing. */
+    public record Preview(String value, String error) {
+        public boolean found() {
+            return value != null;
+        }
+    }
+
+    /**
+     * Evaluates the extractor against a response without storing anything (Extract tab: test on the last response).
+     * Variables in the expression are resolved with {@code vars}.
+     */
+    public static Preview test(Extractor ex, HttpResult res, VariableContext vars) {
+        if (res == null || res.failed()) return new Preview(null, "no response yet: send the request first");
+        try {
+            String value = extract(ex, res, vars == null ? new VariableContext() : vars);
+            if (value != null) return new Preview(value, null);
+            String what = switch (ex.source) {
+                case JSON_PATH -> res.json() == null ? "the response is not JSON" : "nothing at this path";
+                case HEADER -> "no such header in the response";
+                case BODY_REGEX -> "no match in the body";
+                default -> "no value";
+            };
+            return new Preview(null, what);
+        } catch (Exception e) {
+            return new Preview(null, e.getMessage() == null ? e.toString() : e.getMessage());
+        }
+    }
+
     /** Applies the extractor; returns a console entry describing what happened. */
     public static ConsoleEntry apply(Extractor ex, HttpResult res, VariableContext vars) {
         if (ex.variable == null || ex.variable.isBlank()) return null;

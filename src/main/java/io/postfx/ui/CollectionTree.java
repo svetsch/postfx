@@ -320,7 +320,7 @@ public class CollectionTree extends BorderPane {
         @Override
         protected void updateItem(Item item, boolean empty) {
             super.updateItem(item, empty);
-            getStyleClass().remove("drop-target");
+            getStyleClass().removeAll("drop-target", "collection-cell");
             if (empty || item == null) {
                 setText(null);
                 setGraphic(null);
@@ -340,6 +340,7 @@ public class CollectionTree extends BorderPane {
                 icon.getStyleClass().add(item instanceof Collection ? "collection-icon" : "folder-icon");
                 setGraphic(icon);
                 setText(item.name);
+                if (item instanceof Collection) getStyleClass().add("collection-cell");
                 setTooltip(item.description == null ? null : new Tooltip(item.description));
             }
             setContextMenu(menu(item));

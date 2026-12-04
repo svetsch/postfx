@@ -42,6 +42,8 @@ public final class InsomniaImporter {
             if (type.equals("request_group")) {
                 Folder f = new Folder(r.path("name").asText("Folder"));
                 f.description = r.path("description").asText(null);
+                Auth a = auth(r.path("authentication"));
+                if (a != null) f.auth = a;
                 folders.put(r.path("_id").asText(), f);
             }
         }
@@ -114,26 +116,35 @@ public final class InsomniaImporter {
                 (multipart ? item.request.body.formdata : item.request.body.urlencoded).add(kv);
             }
         }
-        JsonNode auth = r.path("authentication");
+        Auth a = auth(r.path("authentication"));
+        if (a != null) item.request.auth = a;
+        return item;
+    }
+
+    /** Insomnia authentication of a request or folder; null when it has none (the item inherits from its parent). */
+    private static Auth auth(JsonNode auth) {
+        if (auth.path("disabled").asBoolean(false)) return new Auth(AuthType.NONE);
+        Auth a = null;
         switch (auth.path("type").asText("")) {
+            case "none" -> a = new Auth(AuthType.NONE);
             case "basic" -> {
-                item.request.auth = new Auth(AuthType.BASIC);
-                item.request.auth.username = vars(auth.path("username").asText());
-                item.request.auth.password = vars(auth.path("password").asText());
+                a = new Auth(AuthType.BASIC);
+                a.username = vars(auth.path("username").asText());
+                a.password = vars(auth.path("password").asText());
             }
             case "bearer" -> {
-                item.request.auth = new Auth(AuthType.BEARER);
-                item.request.auth.token = vars(auth.path("token").asText());
+                a = new Auth(AuthType.BEARER);
+                a.token = vars(auth.path("token").asText());
             }
             case "apikey" -> {
-                item.request.auth = new Auth(AuthType.APIKEY);
-                item.request.auth.apiKey = vars(auth.path("key").asText());
-                item.request.auth.apiValue = vars(auth.path("value").asText());
-                item.request.auth.apiIn = "queryParams".equals(auth.path("addTo").asText()) ? "query" : "header";
+                a = new Auth(AuthType.APIKEY);
+                a.apiKey = vars(auth.path("key").asText());
+                a.apiValue = vars(auth.path("value").asText());
+                a.apiIn = "queryParams".equals(auth.path("addTo").asText()) ? "query" : "header";
             }
             default -> { }
         }
-        return item;
+        return a;
     }
 
     private static List<KeyValue> concat(List<KeyValue> a, List<KeyValue> b) {

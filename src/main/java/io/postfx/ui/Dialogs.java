@@ -1,5 +1,7 @@
 package io.postfx.ui;
 
+import javafx.scene.layout.HBox;
+import javafx.scene.control.Button;
 import io.postfx.engine.JsonUtil;
 import io.postfx.engine.RequestPreparer;
 import io.postfx.engine.VariableContext;
@@ -50,7 +52,7 @@ public final class Dialogs {
 
     private Dialogs() {}
 
-    private static <T extends Dialog<?>> T own(T d) {
+    static <T extends Dialog<?>> T own(T d) {
         if (owner != null) d.initOwner(owner);
         AppIcons.apply(d.getDialogPane().getScene().getWindow());
         return d;
@@ -133,7 +135,7 @@ public final class Dialogs {
         for (Item child : f.items) if (child instanceof Folder sub) collectFolders(sub, label + " / ", out, labels);
     }
 
-    private static GridPane grid() {
+    static GridPane grid() {
         GridPane g = new GridPane();
         g.setHgap(10);
         g.setVgap(10);
@@ -155,7 +157,7 @@ public final class Dialogs {
             single.auth = c.auth;
         }
         RequestItem copy = JsonUtil.copy(item);
-        if (copy.request.auth.type == io.postfx.model.AuthType.INHERIT) copy.request.auth = RequestPreparer.effectiveAuth(item.request, chain);
+        copy.request = RequestPreparer.withEffectiveAuth(item.request, chain);
         single.items.add(copy);
         JavaTestExporter.Options o = new JavaTestExporter.Options();
         o.environment = ctx.activeEnvironment.get();
@@ -467,6 +469,15 @@ public final class Dialogs {
         g.addRow(r++, new Label("Script timeout (ms)"), scriptTimeout);
         g.addRow(r++, new Label("History size"), history);
         g.addRow(r++, new Label("After sending, show"), responseTab);
+        Label proxy = new Label(s.proxyLabel());
+        Button proxies = new Button("Proxies…");
+        proxies.setTooltip(new javafx.scene.control.Tooltip("Choose the proxy and manage the proxy configurations"));
+        proxies.setOnAction(e -> {
+            if (ProxiesDialog.show(ctx)) proxy.setText(s.proxyLabel());
+        });
+        HBox proxyBox = new HBox(10, proxy, proxies);
+        proxyBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        g.addRow(r++, new Label("Proxy"), proxyBox);
         g.add(redirects, 0, r++, 2, 1);
         g.add(ssl, 0, r++, 2, 1);
         g.add(dark, 0, r++, 2, 1);

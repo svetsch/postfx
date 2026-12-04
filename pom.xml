@@ -6,7 +6,7 @@
 
     <groupId>io.postfx</groupId>
     <artifactId>postfx</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
     <name>PostFX</name>
     <description>API client and test runner (Postman compatible) built with OpenJFX</description>
 
@@ -17,6 +17,7 @@
         <graal.version>24.1.2</graal.version>
         <jackson.version>2.18.2</jackson.version>
         <richtextfx.version>0.11.5</richtextfx.version>
+        <pdfbox.version>3.0.7</pdfbox.version>
         <junit.version>5.11.4</junit.version>
         <main.class>io.postfx.Launcher</main.class>
         <exec.mainClass>${main.class}</exec.mainClass>
@@ -62,6 +63,13 @@
             <artifactId>js-community</artifactId>
             <version>${graal.version}</version>
             <type>pom</type>
+        </dependency>
+
+        <!-- PDF responses: rendered in the Preview of the response body -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
 
         <!-- Tests -->

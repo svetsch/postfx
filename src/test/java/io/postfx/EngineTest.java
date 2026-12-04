@@ -7,10 +7,13 @@ import io.postfx.engine.HttpEngine;
 import io.postfx.engine.JsonPathLite;
 import io.postfx.engine.JsonUtil;
 import io.postfx.engine.RequestExecutor;
+import io.postfx.engine.RequestPreparer;
 import io.postfx.engine.RunOptions;
 import io.postfx.engine.RunReport;
 import io.postfx.engine.TestResult;
 import io.postfx.engine.VariableContext;
+import io.postfx.io.CurlCodec;
+import io.postfx.io.InsomniaImporter;
 import io.postfx.model.Auth;
 import io.postfx.model.AuthType;
 import io.postfx.model.BodyMode;
@@ -273,5 +276,146 @@ class EngineTest {
         item.checks.add(new Check(CheckSource.JSON_PATH, "headers.content-type", CheckOperator.MATCHES, "^multipart/form-data; boundary="));
         r = executor.execute(item, null, new VariableContext(), settings, 0, 1);
         assertTrue(r.passed(), failures(r));
+    }
+
+    @Test
+    void authIsInheritedFromCollectionThroughNestedFolders() {
+        Collection c = new Collection("API");
+        c.variables.add(new KeyValue("token", "abc123"));
+        c.auth = new Auth(AuthType.BEARER);
+        c.auth.token = "{{token}}";
+        Folder outer = new Folder("Outer");
+        Folder inner = new Folder("Inner");
+        RequestItem me = new RequestItem("Me", "GET", server.url() + "/me");
+        // an empty header (e.g. an OpenAPI header parameter) must not hide the inherited auth
+        me.request.headers.add(new KeyValue("Authorization", ""));
+        me.checks.add(new Check(CheckSource.STATUS, "", CheckOperator.EQUALS, "200"));
+        inner.items.add(me);
+        outer.items.add(inner);
+        c.items.add(outer);
+
+        ExecutionResult r = executor.execute(me, c, VariableContext.of(null, c, null), settings, 0, 1);
+        assertTrue(r.passed(), failures(r));
+        assertEquals("Bearer abc123", r.sent.header("Authorization"));
+
+        // the closest folder that defines an auth wins
+        RequestItem echo = new RequestItem("Echo", "GET", server.url() + "/echo");
+        inner.items.add(echo);
+        outer.auth = new Auth(AuthType.APIKEY);
+        outer.auth.apiKey = "X-Key";
+        outer.auth.apiValue = "k1";
+        r = executor.execute(echo, c, VariableContext.of(null, c, null), settings, 0, 1);
+        assertEquals("k1", r.sent.header("X-Key"));
+        assertNull(r.sent.header("Authorization"));
+
+        // a request header with a value is sent as typed, with a warning in the console
+        echo.request.headers.add(new KeyValue("X-Key", "mine"));
+        r = executor.execute(echo, c, VariableContext.of(null, c, null), settings, 0, 1);
+        assertEquals("mine", r.sent.header("X-Key"));
+        assertTrue(r.console.stream().anyMatch(e -> e.level.equals("warn") && e.message.contains("X-Key")), "warning expected");
+    }
+
+    @Test
+    void inheritedAuthSurvivesOutsideTheCollection() {
+        Collection c = new Collection("API");
+        c.auth = new Auth(AuthType.BEARER);
+        c.auth.token = "t";
+        RequestItem item = new RequestItem("Me", "GET", "https://x.io/me");
+        c.items.add(item);
+        var copy = RequestPreparer.withEffectiveAuth(item.request, List.of(c));
+        assertEquals(AuthType.BEARER, copy.auth.type);
+        assertNotSame(c.auth, copy.auth, "history keeps its own copy");
+        assertEquals(AuthType.INHERIT, item.request.auth.type, "the saved request is unchanged");
+
+        // a cURL command without credentials inherits; with -u it has its own auth
+        assertEquals(AuthType.INHERIT, CurlCodec.parse("curl https://x.io/me").request.auth.type);
+        assertEquals(AuthType.BASIC, CurlCodec.parse("curl -u a:b https://x.io/me").request.auth.type);
+    }
+
+    @Test
+    void insomniaFolderAuthIsInherited() {
+        String export = """
+                {"resources":[
+                  {"_id":"wrk_1","_type":"workspace","name":"W"},
+                  {"_id":"fld_1","_type":"request_group","parentId":"wrk_1","name":"Secured",
+                   "authentication":{"type":"bearer","token":"{{ _.token }}"}},
+                  {"_id":"req_1","_type":"request","parentId":"fld_1","name":"Me","method":"GET","url":"https://x.io/me",
+                   "authentication":{}}
+                ]}""";
+        Collection c = InsomniaImporter.importExport(JsonUtil.tryParse(export)).collections.get(0);
+        Folder f = (Folder) c.items.get(0);
+        assertEquals(AuthType.BEARER, f.auth.type);
+        RequestItem me = (RequestItem) f.items.get(0);
+        assertEquals(AuthType.INHERIT, me.request.auth.type);
+        assertEquals(AuthType.BEARER, RequestPreparer.effectiveAuth(me.request, List.of(c, f)).type);
+    }
+
+    @Test
+    void extractorDryRunOnLastResponse() {
+        io.postfx.engine.HttpResult res = new io.postfx.engine.HttpResult();
+        res.status = 201;
+        res.headers.add(new KeyValue("Location", "/orders/42"));
+        res.body = "{\"order\":{\"id\":42,\"lines\":[{\"sku\":\"A-1\"},{\"sku\":\"B-7\"}]}}";
+        res.bodyBytes = res.body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        VariableContext vars = new VariableContext();
+        vars.environment.put("line", "1");
+
+        var ok = io.postfx.engine.ExtractorEvaluator.test(new Extractor("sku", ExtractSource.JSON_PATH, "$.order.lines[{{line}}].sku", VarScope.ENVIRONMENT), res, vars);
+        assertEquals("B-7", ok.value());
+        assertFalse(vars.environment.containsKey("sku"), "a dry run stores nothing");
+        assertEquals("42", io.postfx.engine.ExtractorEvaluator.test(new Extractor("id", ExtractSource.HEADER, "location", VarScope.ENVIRONMENT), res, vars)
+                .value().replaceAll("\\D", ""));
+        assertEquals("201", io.postfx.engine.ExtractorEvaluator.test(new Extractor("s", ExtractSource.STATUS, "", VarScope.ENVIRONMENT), res, vars).value());
+
+        var missing = io.postfx.engine.ExtractorEvaluator.test(new Extractor("x", ExtractSource.JSON_PATH, "$.nope", VarScope.ENVIRONMENT), res, vars);
+        assertFalse(missing.found());
+        assertEquals("nothing at this path", missing.error());
+        var badRegex = io.postfx.engine.ExtractorEvaluator.test(new Extractor("x", ExtractSource.BODY_REGEX, "(", VarScope.ENVIRONMENT), res, vars);
+        assertFalse(badRegex.found());
+        assertNotNull(badRegex.error());
+        assertFalse(io.postfx.engine.ExtractorEvaluator.test(new Extractor("x", ExtractSource.STATUS, "", VarScope.ENVIRONMENT), null, vars).found());
+    }
+
+    /** The examples of the guide (help.md › Extractors) and the README. */
+    @Test
+    void documentedExtractorExamples() {
+        io.postfx.engine.HttpResult res = new io.postfx.engine.HttpResult();
+        res.status = 201;
+        res.headers.add(new KeyValue("Location", "/orders/1002"));
+        res.headers.add(new KeyValue("Content-Type", "application/json"));
+        res.body = """
+                {
+                  "access_token": "eyJhbGciOiJIUzI1NiJ9.e30.sig",
+                  "expires_in": 3600,
+                  "user": { "id": 7, "name": "Ada Lovelace", "roles": ["admin", "dev"] },
+                  "orders": [
+                    { "id": 1001, "status": "paid" },
+                    { "id": 1002, "status": "pending" }
+                  ],
+                  "next page": null
+                }""";
+        VariableContext vars = new VariableContext();
+        vars.environment.put("index", "1");
+        java.util.function.BiFunction<ExtractSource, String, String> x = (src, expr) ->
+                io.postfx.engine.ExtractorEvaluator.test(new Extractor("v", src, expr, VarScope.ENVIRONMENT), res, vars).value();
+        assertEquals("eyJhbGciOiJIUzI1NiJ9.e30.sig", x.apply(ExtractSource.JSON_PATH, "$.access_token"));
+        assertEquals("7", x.apply(ExtractSource.JSON_PATH, "user.id"));
+        assertEquals("admin", x.apply(ExtractSource.JSON_PATH, "$.user.roles[0]"));
+        assertEquals("1002", x.apply(ExtractSource.JSON_PATH, "$.orders[-1].id"));
+        assertEquals("pending", x.apply(ExtractSource.JSON_PATH, "$.orders[{{index}}].status"));
+        assertEquals("2", x.apply(ExtractSource.JSON_PATH, "$.orders.length"));
+        assertEquals("[1001,1002]", x.apply(ExtractSource.JSON_PATH, "$.orders[*].id"));
+        assertEquals("{\"id\":7,\"name\":\"Ada Lovelace\",\"roles\":[\"admin\",\"dev\"]}", x.apply(ExtractSource.JSON_PATH, "$.user"));
+        assertEquals("null", x.apply(ExtractSource.JSON_PATH, "$['next page']"));
+        assertNull(x.apply(ExtractSource.JSON_PATH, "$.missing"));
+        assertEquals("/orders/1002", x.apply(ExtractSource.HEADER, "location"));
+        assertEquals("paid", x.apply(ExtractSource.BODY_REGEX, "\"status\":\\s*\"(\\w+)\""));
+        assertEquals("201", x.apply(ExtractSource.STATUS, ""));
+
+        // the JSON form shown in the guide
+        Extractor saved = JsonUtil.MAPPER.convertValue(JsonUtil.tryParse(
+                "{ \"enabled\": true, \"variable\": \"status\",  \"source\": \"BODY_REGEX\", \"expression\": \"\\\"status\\\":\\\\s*\\\"(\\\\w+)\\\"\",\"scope\": \"ENVIRONMENT\" }"),
+                Extractor.class);
+        assertEquals("paid", io.postfx.engine.ExtractorEvaluator.test(saved, res, vars).value());
     }
 }
