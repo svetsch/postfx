@@ -219,6 +219,8 @@
                                 <includeOnlyProperty>^git.branch$</includeOnlyProperty>
                                 <includeOnlyProperty>^git.dirty$</includeOnlyProperty>
                                 <includeOnlyProperty>^git.closest.tag.name$</includeOnlyProperty>
+                                <includeOnlyProperty>^git.closest.tag.commit.count$</includeOnlyProperty>
+                                <includeOnlyProperty>^git.tags$</includeOnlyProperty>
                             </includeOnlyProperties>
                         </configuration>
                     </plugin>

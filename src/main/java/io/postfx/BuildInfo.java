@@ -59,15 +59,81 @@ public final class BuildInfo {
         return Boolean.parseBoolean(get(GIT, "git.dirty", "false"));
     }
 
+    /** The closest release tag reachable from the commit, e.g. "v0.8.1"; empty when there is none. */
     public static String tag() {
         return get(GIT, "git.closest.tag.name", "");
     }
 
-    /** e.g. "0.5.0 (a1b2c3d)" or "0.5.0 (a1b2c3d, modified)". */
+    /** The version of the closest tag, without the "v": "0.8.1". */
+    public static String tagVersion() {
+        String t = tag();
+        return t.startsWith("v") || t.startsWith("V") ? t.substring(1) : t;
+    }
+
+    /** Commits between the closest tag and this build; -1 when unknown. */
+    public static int commitsSinceTag() {
+        try {
+            return Integer.parseInt(get(GIT, "git.closest.tag.commit.count", "-1"));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Tags on the commit of this build. */
+    public static java.util.List<String> tagsAtCommit() {
+        String t = get(GIT, "git.tags", "");
+        return t.isEmpty() ? java.util.List.of() : java.util.Arrays.stream(t.split(",")).map(String::strip).filter(x -> !x.isEmpty()).toList();
+    }
+
+    /** True for a build of a release: the commit tagged v{version}, without local changes. */
+    public static boolean isRelease() {
+        if (dirty() || commit().equals("unknown")) return false;
+        return tagsAtCommit().contains("v" + version()) || (commitsSinceTag() == 0 && tagVersion().equals(version()));
+    }
+
+    /**
+     * The version as shown to users: "0.8.1" for a release build, "0.8.1-dev (a1b2c3d)" for any other build, so a
+     * development build is never mistaken for the release of the same number.
+     */
     public static String shortVersion() {
         String c = commit();
-        if (c.equals("unknown")) return version();
-        return version() + " (" + c + (dirty() ? ", modified" : "") + ")";
+        if (c.equals("unknown") || isRelease()) return version();
+        return version() + "-dev (" + c + (dirty() ? ", modified" : "") + ")";
+    }
+
+    /** How this build relates to the releases (tags vX.Y.Z), or null when the git information is missing. */
+    public static String releaseStatus() {
+        if (commit().equals("unknown")) return null;
+        if (isRelease()) return "release " + version() + " (tag " + tag() + ")";
+        String local = dirty() ? ", with uncommitted changes" : "";
+        if (tag().isEmpty()) return "development build, no release yet" + local;
+        int n = commitsSinceTag();
+        if (n == 0 && !tagVersion().equals(version())) {
+            return "⚠ the commit is tagged " + tag() + " but the project version is " + version();
+        }
+        if (n == 0) return "release " + version() + local;
+        String after = n > 0 ? n + (n == 1 ? " commit" : " commits") + " after release " + tagVersion() : "after release " + tagVersion();
+        return "development build, " + after + local;
+    }
+
+    /** Compares dotted versions numerically ("0.10.0" &gt; "0.9.1"); a suffix such as "-SNAPSHOT" is ignored. */
+    public static int compareVersions(String a, String b) {
+        String[] x = a.replaceAll("[-+].*$", "").split("[.]");
+        String[] y = b.replaceAll("[-+].*$", "").split("[.]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? parse(x[i]) : 0;
+            int q = i < y.length ? parse(y[i]) : 0;
+            if (p != q) return Integer.compare(p, q);
+        }
+        return 0;
+    }
+
+    private static int parse(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9].*$", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** All build and runtime details, in display order. */
@@ -77,7 +143,8 @@ public final class BuildInfo {
         m.put("Commit", commit().equals("unknown") ? "unknown (not built from a git checkout)" : commitFull() + (dirty() ? "  (uncommitted changes)" : ""));
         // CI builds of a tag are detached: the "branch" is then the commit id, which is not worth showing
         if (!branch().equals(commitFull()) && !branch().equals("unknown") || commit().equals("unknown")) m.put("Branch", branch());
-        if (!tag().isEmpty()) m.put("Tag", tag());
+        String release = releaseStatus();
+        if (release != null) m.put("Release", release);
         m.put("Commit date", commitTime());
         m.put("Build date", buildTime());
         m.put("Java", System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")");

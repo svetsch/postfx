@@ -111,7 +111,10 @@ public class DialogSmoke extends Application {
                 e.printStackTrace();
             }
         });
-        step(27500, () -> {
+        step(27000, () -> io.postfx.ui.AboutDialog.show(ctx));
+        step(28500, () -> snapWindow("About PostFX", "13-about.png", null));
+        step(29000, () -> closeWindow("About PostFX"));
+        step(29500, () -> {
             System.out.println("DIALOGS OK");
             ctx.shutdown();
             Platform.exit();
