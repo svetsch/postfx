@@ -150,17 +150,11 @@ class HttpClientCodeTest {
         Files.writeString(coll, io.postfx.engine.JsonUtil.toPrettyJson(io.postfx.engine.JsonUtil.MAPPER.valueToTree(c)));
         RequestItem first = io.postfx.model.Items.flatten(c).get(0);
 
-        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-        java.io.PrintStream old = System.out;
-        System.setOut(new java.io.PrintStream(buf, true, java.nio.charset.StandardCharsets.UTF_8));
-        int code;
-        try {
-            code = io.postfx.cli.Cli.main(new String[]{"code", coll.toString(), "--request", first.name, "--client", "httpie",
-                    "--env-var", "echoUrl=https://echo.test"});
-        } finally {
-            System.setOut(old);
-        }
-        String out = buf.toString(java.nio.charset.StandardCharsets.UTF_8);
+        // written to a file: the CLI keeps the System.out of the first test that used it
+        Path codeFile = dir.resolve("code.txt");
+        int code = io.postfx.cli.Cli.main(new String[]{"code", coll.toString(), "--request", first.name, "--client", "httpie",
+                "--env-var", "echoUrl=https://echo.test", "-o", codeFile.toString()});
+        String out = Files.readString(codeFile);
         assertEquals(0, code, out);
         assertTrue(out.contains("http --ignore-stdin GET 'https://echo.test/get?search=postfx&page=1'"), out);
         assertEquals(2, io.postfx.cli.Cli.main(new String[]{"code", coll.toString(), "--request", "nope"}));

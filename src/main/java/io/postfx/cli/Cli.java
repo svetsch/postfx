@@ -73,7 +73,7 @@ public final class Cli {
                                                        --sections keeps only some of: summary, configuration, descriptions,
                                                        details, bodies, code, scripts, expected, extracted, checklist,
                                                        --client adds the code sending each request (secrets hidden)
-              postfx code <file> --request name [--client curl] [-e env] [--env-var name=value]
+              postfx code <file> --request name [--client curl] [-e env] [--env-var name=value] [-o out.txt]
                                                        print the code sending a request, variables replaced
               postfx export-java <file> -o <dir> [--package p] [--class C] [-e env]
                                                        generate a Maven project with JUnit 5 + REST Assured tests
@@ -346,13 +346,14 @@ public final class Cli {
 
     /** Prints the code sending one request with an HTTP client, every variable replaced. */
     static int code(String[] args) throws Exception {
-        String in = null, request = null;
+        String in = null, request = null, out = null;
         Environment env = null;
         List<String> envVars = new ArrayList<>();
         io.postfx.io.HttpClientCode.Client client = io.postfx.io.HttpClientCode.Client.CURL;
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
                 case "--request" -> request = value(args, i++);
+                case "-o", "--output" -> out = value(args, i++);
                 case "--client" -> {
                     String id = value(args, i++);
                     if (!io.postfx.io.HttpClientCode.Client.ids().contains(id.toLowerCase())) {
@@ -382,7 +383,9 @@ public final class Cli {
         List<Folder> chain = Items.ancestors(c, r).orElse(List.of(c));
         var spec = io.postfx.io.HttpClientCode.spec(r.request, io.postfx.engine.RequestPreparer.effectiveAuth(r.request, chain),
                 VariableContext.of(null, c, env), false);
-        OUT.println(io.postfx.io.HttpClientCode.generate(client, spec));
+        String code = io.postfx.io.HttpClientCode.generate(client, spec);
+        if (out == null) OUT.println(code);
+        else Files.writeString(Path.of(out), code + System.lineSeparator(), StandardCharsets.UTF_8);
         if (!spec.unresolved.isEmpty()) System.err.println("warning: no value for " + String.join(", ", spec.unresolved));
         spec.warnings.forEach(w -> System.err.println("warning: " + w));
         return 0;
