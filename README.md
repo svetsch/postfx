@@ -4,6 +4,8 @@
 
 An API client and test runner built with **Java 21 + OpenJFX**, compatible with Postman collections and scripts.
 
+![A request with its query parameters, its response and the checks that passed](docs/screenshots/request.png)
+
 - **Requests**: all methods, query/path params, headers, raw / form / multipart / GraphQL / binary bodies, Basic / Bearer / API key / **OAuth 2.0** auth (all grant types, PKCE, automatic refresh) with inheritance from folders and collections, cookies, history, cURL paste.
 - **Variables**: global, collection, environment, iteration data and local scopes (Postman precedence), dynamic variables (`{{$guid}}`, `{{$timestamp}}`…), resolved URL preview.
 - **Scripts**: pre-request and test scripts in JavaScript (GraalJS, sandboxed) with the Postman `pm` API: `pm.test`, `pm.expect` (chai), `pm.response.to.have…`, `pm.environment/collectionVariables/globals/variables`, `pm.sendRequest`, `pm.execution.setNextRequest/skipRequest`, `CryptoJS`, lodash subset, `xml2Json`, JSON schema, legacy `tests[]` / `postman.*`.
@@ -17,6 +19,17 @@ An API client and test runner built with **Java 21 + OpenJFX**, compatible with 
 - **PostFX collection files** (`*.postfx.json`): export and import a collection exactly as PostFX keeps it (checks, extractors, scripts, auth, docs), optionally with environments; tokens and secret values can be removed.
 - **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **Markdown test documents** (test plan with expected results, or test report with actual results; choose the sections and test cases with a live preview).
 - **Command line** for CI, **help** window with a full guide, snippet library, example collection, light and dark themes, About box with version and commit.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Checks without code and their results](docs/screenshots/checks.png) | ![The runner chains the requests of a collection](docs/screenshots/runner.png) |
+| **No-code checks** on status, headers and JSON paths, next to scripted `pm.test`s | **Runner**: the whole collection as a test chain, with each request's details |
+| ![Variable auto-completion](docs/screenshots/completion.png) | ![Dark theme with the JSON response tree](docs/screenshots/dark.png) |
+| **Variable auto-completion** after `{{`, with each value and its scope | **Dark theme**; the response tree creates checks and extractors from a right-click |
+| ![HTTP client code with the variables replaced](docs/screenshots/code.png) | ![Markdown test document with a live preview](docs/screenshots/test-document.png) |
+| **Code for HTTP clients** (here Python), every variable replaced | **Test documents** in Markdown: choose the sections and test cases, live preview |
 
 ## Extractors
 
@@ -113,6 +126,7 @@ The commit is recorded by `git-commit-id-maven-plugin` once the repository has a
 ```bash
 mvn test
 mvn exec:java -Dexec.classpathScope=test -Dexec.mainClass=io.postfx.UiSmoke -Dexec.args=target/ui-smoke   # UI smoke run with screenshots
+mvn exec:java -Dexec.classpathScope=test -Dexec.mainClass=io.postfx.Screenshots -Dexec.args=docs/screenshots   # the README screenshots
 ```
 
 ## Continuous integration and releases
