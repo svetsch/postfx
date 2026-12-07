@@ -1,6 +1,7 @@
 package io.postfx.ui;
 
 import io.postfx.engine.RunReport;
+import io.postfx.io.DocumentFormat;
 import io.postfx.io.HttpClientCode;
 import io.postfx.io.MarkdownExporter;
 import io.postfx.model.Collection;
@@ -26,6 +27,7 @@ import javafx.scene.control.cell.CheckBoxTreeCell;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -35,18 +37,18 @@ import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Markdown test document / test report export: the sections and the requests to include, with a live preview of
- * the generated Markdown.
+ * Test document / test report export: the sections and the requests to include, the format (Word, Markdown or plain
+ * text), with a live preview.
  */
 final class MarkdownExportDialog {
     /** The section choices of the last export, kept for the session. */
     private static final MarkdownExporter.Options LAST = new MarkdownExporter.Options();
+    private static DocumentFormat lastFormat = DocumentFormat.WORD;
 
     private MarkdownExportDialog() {}
 
@@ -60,7 +62,7 @@ final class MarkdownExportDialog {
         Folder root = scope == null ? c : scope;
         Dialog<ButtonType> d = Dialogs.own(new Dialog<>());
         d.setTitle(report == null ? "Export test document" : "Export test report");
-        d.setHeaderText((report == null ? "Markdown test document for \"" : "Markdown test report for \"") + root.name + "\"");
+        d.setHeaderText((report == null ? "Test document for \"" : "Test report for \"") + root.name + "\"");
         d.setResizable(true);
 
         // ---- options
@@ -95,10 +97,14 @@ final class MarkdownExportDialog {
         client.getItems().setAll(HttpClientCode.Client.values());
         client.setValue(HttpClientCode.Client.of(ctx.workspace.settings.codeClient));
         client.setVisibleRowCount(12);
-        CheckBox mask = check("Hide secret values in the code", LAST.maskSecrets);
+        CheckBox examples = check("Response examples", LAST.responseExamples);
+        examples.setTooltip(new javafx.scene.control.Tooltip("The examples saved with each request (Examples tab, \"Save as example\"); "
+                + "for a request without one, " + (report == null ? "the last response received (Send or Runner)" : "the response received in this run")));
+        CheckBox mask = check("Hide secret values", LAST.maskSecrets);
+        mask.setTooltip(new javafx.scene.control.Tooltip("Secret variables, passwords, tokens and API keys in the code, and fields such as "
+                + "access_token or password in the responses, are shown as ••••••"));
         client.disableProperty().bind(code.selectedProperty().not());
-        mask.disableProperty().bind(code.selectedProperty().not());
-        VBox codeOptions = new VBox(5, client, mask);
+        VBox codeOptions = new VBox(5, client);
         codeOptions.setPadding(new Insets(0, 0, 0, 26));
 
         // ---- requests
@@ -121,8 +127,20 @@ final class MarkdownExportDialog {
         tree.setPrefHeight(220);
         VBox.setVgrow(tree, Priority.ALWAYS);
 
-        VBox sections = new VBox(5, summary, configuration, descriptions, details, bodies, code, codeOptions, scripts, expected, extracted, checklist);
+        VBox sections = new VBox(5, summary, configuration, descriptions, details, bodies, code, codeOptions, scripts, expected, examples,
+                extracted, checklist, mask);
         Label envLabel = new Label("Variables from");
+        ComboBox<DocumentFormat> format = new ComboBox<>();
+        format.getItems().setAll(DocumentFormat.values());
+        format.setValue(lastFormat);
+        format.setMaxWidth(Double.MAX_VALUE);
+        GridPane top = new GridPane();
+        top.setHgap(8);
+        top.setVgap(6);
+        top.addRow(0, new Label("Format"), format);
+        top.addRow(1, envLabel, env);
+        GridPane.setHgrow(format, Priority.ALWAYS);
+        GridPane.setHgrow(env, Priority.ALWAYS);
         Button selectAll = new Button("All");
         selectAll.setOnAction(e -> rootItem.setSelected(true));
         Button selectNone = new Button("None");
@@ -137,7 +155,7 @@ final class MarkdownExportDialog {
         HBox.setHgrow(gap, Priority.ALWAYS);
         HBox casesBar = new HBox(6, heading("Test cases"), gap, selectAll, selectNone);
         casesBar.setAlignment(Pos.CENTER_LEFT);
-        VBox left = new VBox(8, envLabel, env, heading("Sections"), sections, casesBar, tree);
+        VBox left = new VBox(8, top, heading("Sections"), sections, casesBar, tree);
         left.setPadding(new Insets(0, 10, 0, 0));
         left.setMinWidth(300);
 
@@ -152,11 +170,12 @@ final class MarkdownExportDialog {
             ClipboardContent cc = new ClipboardContent();
             cc.putString(preview.getText());
             Clipboard.getSystemClipboard().setContent(cc);
-            ctx.status.set("Markdown copied to the clipboard");
+            ctx.status.set(format.getValue() == DocumentFormat.TEXT ? "Text copied to the clipboard" : "Markdown copied to the clipboard");
         });
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox previewBar = new HBox(8, heading("Preview"), spacer, stats, copy);
+        Label previewTitle = heading("Preview");
+        HBox previewBar = new HBox(8, previewTitle, spacer, stats, copy);
         previewBar.setAlignment(Pos.CENTER_LEFT);
         previewBar.setPadding(new Insets(0, 0, 6, 0));
         BorderPane right = new BorderPane(preview);
@@ -190,6 +209,10 @@ final class MarkdownExportDialog {
             o.clientCode = code.isSelected();
             o.client = client.getValue();
             o.maskSecrets = mask.isSelected();
+            o.responseExamples = examples.isSelected();
+            synchronized (ctx.lastResponses) {
+                o.lastResponses = new java.util.HashMap<>(ctx.lastResponses);
+            }
             Set<String> ids = new HashSet<>();
             selectedRequests(rootItem, ids);
             int all = io.postfx.model.Items.flatten(root).size();
@@ -201,20 +224,29 @@ final class MarkdownExportDialog {
             } catch (Exception ex) {
                 md = "Preview failed: " + ex.getMessage();
             }
-            showPreview(preview, md);
-            stats.setText(ids.size() + " of " + all + " test cases · " + md.lines().count() + " lines");
+            DocumentFormat f = format.getValue();
+            String shown = f == DocumentFormat.TEXT ? io.postfx.io.PlainTextWriter.fromMarkdown(md) : md;
+            preview.setLanguage(f == DocumentFormat.TEXT ? "text" : "markdown");
+            previewTitle.setText(switch (f) {
+                case MARKDOWN -> "Preview";
+                case TEXT -> "Preview (plain text)";
+                case WORD -> "Preview (Markdown source of the Word document: headings, tables and code are laid out in Word)";
+            });
+            showPreview(preview, shown);
+            stats.setText(ids.size() + " of " + all + " test cases · " + shown.lines().count() + " lines");
             d.getDialogPane().lookupButton(save).setDisable(ids.isEmpty());
         };
         PauseTransition debounce = new PauseTransition(Duration.millis(150));
         debounce.setOnFinished(e -> regenerate.run());
         Runnable later = debounce::playFromStart;
         env.valueProperty().addListener((o, a, b) -> later.run());
+        format.valueProperty().addListener((o, a, b) -> later.run());
         client.valueProperty().addListener((o, a, b) -> {
             ctx.workspace.settings.codeClient = b.id;
             ctx.changed();
             later.run();
         });
-        for (CheckBox cb : new CheckBox[]{summary, configuration, descriptions, details, bodies, code, mask, scripts, expected, extracted, checklist}) {
+        for (CheckBox cb : new CheckBox[]{summary, configuration, descriptions, details, bodies, code, mask, scripts, expected, examples, extracted, checklist}) {
             cb.selectedProperty().addListener((o, a, b) -> later.run());
         }
         onAnySelection(rootItem, later);
@@ -223,17 +255,32 @@ final class MarkdownExportDialog {
         if (d.showAndWait().filter(b -> b == save).isEmpty()) return;
         MarkdownExporter.Options o = current[0];
         remember(o, report == null);
+        DocumentFormat chosen = format.getValue();
+        lastFormat = chosen;
+        save(ctx, c, scope, o, chosen, root.name + (report == null ? " - test document" : " - test report"));
+    }
 
+    /** Asks for the file (with the extension of the format) and writes the document. */
+    private static void save(AppContext ctx, Collection c, Folder scope, MarkdownExporter.Options o, DocumentFormat format, String baseName) {
         FileChooser fc = new FileChooser();
-        fc.setTitle("Save the Markdown document");
-        fc.setInitialFileName((root.name + (report == null ? " - test document" : " - test report") + ".md").replaceAll("[\\\\/:*?\"<>|]", "_"));
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Markdown", "*.md"));
+        fc.setTitle("Save the " + format.label + " document");
+        fc.setInitialFileName((baseName + "." + format.extension).replaceAll("[\\\\/:*?\"<>|]", "_"));
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter(format.toString(), "*." + format.extension));
         File f = fc.showSaveDialog(Dialogs.owner);
         if (f == null) return;
+        if (!f.getName().toLowerCase().endsWith("." + format.extension)) f = new File(f.getPath() + "." + format.extension);
         try {
-            Files.writeString(f.toPath(), MarkdownExporter.generate(c, scope, o), StandardCharsets.UTF_8);
-            ctx.status.set("Markdown document written to " + f);
-            Dialogs.info("Markdown document exported", f.toString());
+            String md = MarkdownExporter.generate(c, scope, o);
+            Files.write(f.toPath(), format.render(md, baseName));
+            ctx.status.set(format.label + " document written to " + f);
+            javafx.scene.control.Alert done = Dialogs.own(new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION));
+            done.setTitle("Test document exported");
+            done.setHeaderText(format.label + " document written");
+            done.setContentText(f.toString());
+            ButtonType open = new ButtonType("Open", javafx.scene.control.ButtonBar.ButtonData.OTHER);
+            done.getButtonTypes().setAll(open, ButtonType.CLOSE);
+            File written = f;
+            if (done.showAndWait().filter(b -> b == open).isPresent()) ctx.openBrowser(written.toURI().toString());
         } catch (Exception e) {
             Dialogs.error("Export failed", e.getMessage());
         }
@@ -250,6 +297,7 @@ final class MarkdownExportDialog {
         LAST.extractedValues = o.extractedValues;
         LAST.clientCode = o.clientCode;
         LAST.maskSecrets = o.maskSecrets;
+        LAST.responseExamples = o.responseExamples;
         if (plan) LAST.checklist = o.checklist;
     }
 

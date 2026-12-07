@@ -17,6 +17,8 @@ public final class Launcher {
         if (System.getProperty("java.net.useSystemProxies") == null) {
             System.setProperty("java.net.useSystemProxies", "true");
         }
+        // "--data-dir <folder>": the data folder, for the application and the command line alike
+        args = io.postfx.io.DataLocation.applyOption(args);
         if (args.length > 0) {
             System.exit(Cli.main(args));
         }

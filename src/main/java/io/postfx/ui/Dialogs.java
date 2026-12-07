@@ -73,6 +73,83 @@ public final class Dialogs {
         return a.showAndWait().filter(b -> b == ButtonType.OK).isPresent();
     }
 
+    /** Asks a question with the given buttons; returns the index of the button chosen, or -1 when the dialog is closed. */
+    public static int choose(String header, String message, String... buttons) {
+        List<ButtonType> types = new ArrayList<>();
+        for (int i = 0; i < buttons.length; i++) {
+            types.add(new ButtonType(buttons[i], i == buttons.length - 1 ? ButtonBar.ButtonData.CANCEL_CLOSE
+                    : i == 0 ? ButtonBar.ButtonData.OK_DONE : ButtonBar.ButtonData.OTHER));
+        }
+        Alert a = own(new Alert(Alert.AlertType.CONFIRMATION, message, types.toArray(ButtonType[]::new)));
+        a.setTitle("PostFX");
+        a.setHeaderText(header);
+        a.getDialogPane().setMinWidth(520);
+        return a.showAndWait().map(types::indexOf).orElse(-1);
+    }
+
+    /** The data folder, where it comes from, and buttons to choose another one (used at the next start). */
+    private static javafx.scene.Node dataFolder(AppContext ctx) {
+        io.postfx.io.DataLocation.Resolved where = ctx.store.location();
+        Label path = new Label(ctx.store.file().getParent().toString());
+        path.setTooltip(new javafx.scene.control.Tooltip("Workspace file: " + ctx.store.file()));
+        path.setMaxWidth(420);
+        Label source = new Label(where == null ? "" : "From " + where.source().label
+                + ". PostFX windows using the same folder, on this computer or through a shared folder, share their collections, environments and history.");
+        source.getStyleClass().add("hint");
+        source.setWrapText(true);
+        source.setMaxWidth(460);
+        Button change = new Button("Change…");
+        change.setTooltip(new javafx.scene.control.Tooltip("Choose the folder used at the next start"));
+        change.setOnAction(e -> chooseDataFolder(ctx, source));
+        Button reset = new Button("Default");
+        reset.setTooltip(new javafx.scene.control.Tooltip("Use " + io.postfx.io.DataLocation.defaultFolder() + " at the next start"));
+        reset.setOnAction(e -> {
+            try {
+                io.postfx.io.DataLocation.writeConfigured(io.postfx.io.DataLocation.propertiesFile(), null);
+                source.setText("PostFX uses " + io.postfx.io.DataLocation.defaultFolder() + " at the next start." + overrideNote(where));
+            } catch (Exception ex) {
+                error("Could not save the data folder", ex.getMessage());
+            }
+        });
+        HBox buttons = new HBox(8, change, reset);
+        HBox top = new HBox(10, path, buttons);
+        top.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        return new javafx.scene.layout.VBox(4, top, source);
+    }
+
+    private static String overrideNote(io.postfx.io.DataLocation.Resolved where) {
+        if (where == null) return "";
+        return switch (where.source()) {
+            case OPTION -> " The --data-dir option still wins when PostFX is started with it.";
+            case ENVIRONMENT -> " The POSTFX_HOME environment variable still wins while it is set.";
+            default -> "";
+        };
+    }
+
+    private static void chooseDataFolder(AppContext ctx, Label source) {
+        javafx.stage.DirectoryChooser dc = new javafx.stage.DirectoryChooser();
+        dc.setTitle("Data folder");
+        if (Files.isDirectory(ctx.store.file().getParent())) dc.setInitialDirectory(ctx.store.file().getParent().toFile());
+        File chosen = dc.showDialog(owner);
+        if (chosen == null) return;
+        Path folder = chosen.toPath().toAbsolutePath().normalize();
+        Path workspace = folder.resolve("workspace.json");
+        try {
+            if (!folder.equals(ctx.store.file().getParent()) && !Files.exists(workspace)) {
+                int choice = choose("The folder has no PostFX data yet",
+                        "Copy puts your current collections, environments, globals, history and settings in " + folder
+                                + ".\n\nStart empty begins with the example collection there.",
+                        "Copy my data", "Start empty", "Cancel");
+                if (choice < 0 || choice == 2) return;
+                if (choice == 0) new io.postfx.io.WorkspaceStore(workspace).save(ctx.workspace);
+            }
+            io.postfx.io.DataLocation.writeConfigured(io.postfx.io.DataLocation.propertiesFile(), folder);
+            source.setText("PostFX uses " + folder + " at the next start." + overrideNote(ctx.store.location()));
+        } catch (Exception ex) {
+            error("Could not use this folder", ex.getMessage());
+        }
+    }
+
     public static void error(String title, String message) {
         Alert a = own(new Alert(Alert.AlertType.ERROR));
         a.setTitle("PostFX");
@@ -545,9 +622,7 @@ public final class Dialogs {
         g.add(redirects, 0, r++, 2, 1);
         g.add(ssl, 0, r++, 2, 1);
         g.add(dark, 0, r++, 2, 1);
-        Label where = new Label("Workspace file: " + ctx.store.file());
-        where.getStyleClass().add("hint");
-        g.add(where, 0, r, 2, 1);
+        g.addRow(r++, new Label("Data folder"), dataFolder(ctx));
         d.getDialogPane().setContent(g);
         d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         if (d.showAndWait().filter(b -> b == ButtonType.OK).isEmpty()) return;

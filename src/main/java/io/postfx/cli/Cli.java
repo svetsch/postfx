@@ -44,6 +44,7 @@ public final class Cli {
             PostFX command line
 
               postfx                                   start the desktop application
+              postfx --data-dir <folder>               start it with this data folder (several instances may share one)
               postfx --version                         version, git commit and build date
               postfx run <collection> [options]        run a collection (Postman, OpenAPI, Insomnia, HAR... any importable file)
                   -e, --environment <file>             environment file (Postman format)
@@ -61,18 +62,23 @@ public final class Cli {
                   --no-proxy                           connect directly (default: system proxy settings)
                   --reporter-junit <file>              write a JUnit XML report
                   --reporter-json <file>               write a JSON report
-                  --reporter-md <file>                 write a Markdown test report
+                  --reporter-doc <file>                write a test report: Word (.docx), Markdown (.md) or text (.txt)
+                                                       by the extension (--reporter-md is the same option)
                   --export-environment <file>          save the environment after the run
               postfx convert <file> -o <out.json> [--to postman|postfx]
                                                        convert any supported format to a Postman v2.1 collection (default)
                                                        or a PostFX collection (--to postfx; -e <env> adds an environment)
-              postfx export-md <file> -o <doc.md> [-e env] [--folder name] [--request name]... [--sections list]
-                               [--client curl|curl-windows|powershell|wget|httpie|python|fetch|java|http] [--show-secrets]
-                                                       write a Markdown test document (requests and expected results);
+              postfx export-doc <file> -o <doc.docx|doc.md|doc.txt> [--format docx|md|txt] [-e env] [--folder name]
+                               [--request name]... [--sections list] [--client curl|curl-windows|powershell|wget|httpie|
+                               python|fetch|java|http] [--show-secrets]
+                                                       write a test document (requests, expected results, response
+                                                       examples) in Word, Markdown or plain text (by the extension of
+                                                       -o, or --format); export-md is the same command;
                                                        --request keeps only the named requests (repeatable),
                                                        --sections keeps only some of: summary, configuration, descriptions,
-                                                       details, bodies, code, scripts, expected, extracted, checklist,
-                                                       --client adds the code sending each request (secrets hidden)
+                                                       details, bodies, code, scripts, expected, examples, extracted,
+                                                       checklist; --client adds the code sending each request;
+                                                       --show-secrets keeps tokens and passwords in code and responses
               postfx code <file> --request name [--client curl] [-e env] [--env-var name=value] [-o out.txt]
                                                        print the code sending a request, variables replaced
               postfx export-java <file> -o <dir> [--package p] [--class C] [-e env]
@@ -95,7 +101,7 @@ public final class Cli {
                 case "run" -> run(args);
                 case "convert" -> convert(args);
                 case "export-java" -> exportJava(args);
-                case "export-md" -> exportMarkdown(args);
+                case "export-md", "export-doc" -> exportMarkdown(args);
                 case "code" -> code(args);
                 default -> {
                     System.err.println("Unknown command: " + args[0] + "\n");
@@ -166,7 +172,7 @@ public final class Cli {
                 case "--no-proxy" -> settings.proxy = Settings.PROXY_NONE;
                 case "--reporter-junit" -> junit = value(args, i++);
                 case "--reporter-json" -> json = value(args, i++);
-                case "--reporter-md" -> markdown = value(args, i++);
+                case "--reporter-md", "--reporter-doc" -> markdown = value(args, i++);
                 case "--export-environment" -> exportEnv = value(args, i++);
                 default -> {
                     if (args[i].startsWith("-")) throw new IllegalArgumentException("Unknown option " + args[i]);
@@ -238,7 +244,9 @@ public final class Cli {
             mo.globals = globals;
             mo.report = report;
             Folder scopeFolder = folder == null ? null : (Folder) findFolder(collection, folder);
-            Files.writeString(Path.of(markdown), io.postfx.io.MarkdownExporter.generate(collection, scopeFolder, mo), StandardCharsets.UTF_8);
+            io.postfx.io.DocumentFormat format = io.postfx.io.DocumentFormat.ofFileName(markdown);
+            Files.write(Path.of(markdown), format.render(io.postfx.io.MarkdownExporter.generate(collection, scopeFolder, mo),
+                    (scopeFolder == null ? collection.name : scopeFolder.name) + " - test report"));
         }
         if (exportEnv != null) Files.writeString(Path.of(exportEnv), JsonUtil.toPrettyJson(PostmanExporter.exportEnvironment(env)));
         return report.success() ? 0 : 1;
@@ -283,6 +291,7 @@ public final class Cli {
 
     static int exportMarkdown(String[] args) throws Exception {
         String in = null, out = null, folder = null;
+        io.postfx.io.DocumentFormat format = null;
         List<String> requests = new ArrayList<>();
         io.postfx.io.MarkdownExporter.Options o = new io.postfx.io.MarkdownExporter.Options();
         for (int i = 1; i < args.length; i++) {
@@ -302,10 +311,16 @@ public final class Cli {
                     o.clientCode = true;
                 }
                 case "--show-secrets" -> o.maskSecrets = false;
+                case "--format" -> {
+                    String f = value(args, i++);
+                    format = io.postfx.io.DocumentFormat.of(f);
+                    if (format == null) throw new IllegalArgumentException("Unknown format: " + f + " (use docx, md or txt)");
+                }
                 default -> in = args[i];
             }
         }
-        if (in == null || out == null) throw new IllegalArgumentException("Usage: postfx export-md <file> -o <doc.md>");
+        if (in == null || out == null) throw new IllegalArgumentException("Usage: postfx export-doc <file> -o <doc.docx|doc.md|doc.txt>");
+        if (format == null) format = io.postfx.io.DocumentFormat.ofFileName(out);
         Collection c = loadCollection(in, new ArrayList<>());
         Folder scope = null;
         if (folder != null) {
@@ -321,8 +336,10 @@ public final class Cli {
                 found.forEach(r -> o.requestIds.add(r.id));
             }
         }
-        Files.writeString(Path.of(out), io.postfx.io.MarkdownExporter.generate(c, scope, o), StandardCharsets.UTF_8);
-        OUT.println("Wrote " + out + " (" + io.postfx.io.MarkdownExporter.selectedRequests(scope == null ? c : scope, o).size() + " test cases)");
+        String title = (scope == null ? c.name : scope.name) + " - test document";
+        Files.write(Path.of(out), format.render(io.postfx.io.MarkdownExporter.generate(c, scope, o), title));
+        OUT.println("Wrote " + out + " (" + format.label + ", "
+                + io.postfx.io.MarkdownExporter.selectedRequests(scope == null ? c : scope, o).size() + " test cases)");
         return 0;
     }
 
@@ -330,7 +347,8 @@ public final class Cli {
     static void sections(io.postfx.io.MarkdownExporter.Options o, String list) {
         Set<String> s = new HashSet<>();
         for (String part : list.split(",")) if (!part.isBlank()) s.add(part.strip().toLowerCase());
-        List<String> known = List.of("summary", "configuration", "descriptions", "details", "bodies", "code", "scripts", "expected", "extracted", "checklist");
+        List<String> known = List.of("summary", "configuration", "descriptions", "details", "bodies", "code", "scripts", "expected", "examples",
+                "extracted", "checklist");
         for (String x : s) if (!known.contains(x)) throw new IllegalArgumentException("Unknown section: " + x + " (use " + String.join(", ", known) + ")");
         o.summary = s.contains("summary");
         o.configuration = s.contains("configuration");
@@ -340,6 +358,7 @@ public final class Cli {
         o.clientCode = s.contains("code");
         o.includeScripts = s.contains("scripts");
         o.expectedResults = s.contains("expected");
+        o.responseExamples = s.contains("examples");
         o.extractedValues = s.contains("extracted");
         o.checklist = s.contains("checklist");
     }

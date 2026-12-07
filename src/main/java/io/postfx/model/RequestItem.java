@@ -10,6 +10,8 @@ public class RequestItem extends Item {
     public String testScript = "";
     public List<Check> checks = new ArrayList<>();
     public List<Extractor> extractors = new ArrayList<>();
+    /** Saved responses (Postman examples). */
+    public List<ResponseExample> examples = new ArrayList<>();
 
     public RequestItem() {}
 

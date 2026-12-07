@@ -189,7 +189,7 @@ public class RunnerView extends BorderPane {
         json.setOnAction(e -> exportReport("json"));
         MenuItem text = new MenuItem("Text summary…");
         text.setOnAction(e -> exportReport("txt"));
-        MenuItem markdown = new MenuItem("Markdown test report…");
+        MenuItem markdown = new MenuItem("Test report (Word, Markdown, text)…");
         markdown.setOnAction(e -> {
             if (lastReport != null) Dialogs.exportMarkdown(ctx, collection, scope == collection ? null : scope, lastReport);
         });
@@ -202,6 +202,18 @@ public class RunnerView extends BorderPane {
         results.setShowRoot(false);
         results.setCellFactory(tv -> new ResultCell());
         results.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> showDetails(b == null ? null : b.getValue()));
+        javafx.scene.control.MenuItem saveExample = new javafx.scene.control.MenuItem("Save response as example…");
+        saveExample.setOnAction(e -> {
+            ExecutionResult r = selectedResult();
+            RequestItem item = r == null ? null : requestOf(r);
+            if (item != null) ExamplesEditor.saveResponse(ctx, item, r.response);
+        });
+        javafx.scene.control.ContextMenu resultMenu = new javafx.scene.control.ContextMenu(saveExample);
+        resultMenu.setOnShowing(e -> {
+            ExecutionResult r = selectedResult();
+            saveExample.setDisable(r == null || r.response == null || r.response.failed() || requestOf(r) == null);
+        });
+        results.setContextMenu(resultMenu);
         details.setEditable(false);
         details.getStyleClass().add("mono");
         details.setPromptText("Select a request to see its details");
@@ -328,6 +340,17 @@ public class RunnerView extends BorderPane {
             ctx.fireEnvironmentsChanged();
         }
         ctx.status.set("Run finished: " + state);
+    }
+
+    private ExecutionResult selectedResult() {
+        TreeItem<Object> t = results.getSelectionModel().getSelectedItem();
+        return t != null && t.getValue() instanceof ExecutionResult r ? r : null;
+    }
+
+    /** The request of the collection a result comes from (it may have been deleted since the run). */
+    private RequestItem requestOf(ExecutionResult r) {
+        if (r.requestId == null) return null;
+        return io.postfx.model.Items.flatten(collection).stream().filter(i -> r.requestId.equals(i.id)).findFirst().orElse(null);
     }
 
     private void showDetails(Object o) {

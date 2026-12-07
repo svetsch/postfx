@@ -5,6 +5,14 @@ PostFX is an API client and test runner compatible with Postman collections. Eve
 - The bottom right corner of the window always shows the state of the workspace file: **✓ All changes saved** (green), **● Saving…** (amber, for about a second after a change) or **⚠ Not saved: click to retry** (red, e.g. the disk is full or the file is read-only). Its tooltip gives the time of the last save and the file; a click saves at once. The window title starts with ● while changes are waiting.
 - Next to the **Save** button of a request: **✓ Saved** for a request of a collection, or **● Not saved in a collection** for a new request or one opened from the History: such a request only lives in its tab (also marked with ● in the tab) until you click **Save** (Ctrl+S) to put it in a collection.
 
+## Data folder and several PostFX windows
+Everything (collections, environments, globals, history and settings) is kept in `workspace.json` in the **data folder**, by default `.postfx` in your user folder. To choose another one, the first of these wins:
+1. the `--data-dir <folder>` option when starting PostFX (e.g. in a shortcut): `postfx --data-dir D:\team\postfx`;
+2. the `POSTFX_HOME` environment variable;
+3. **Settings > Data folder > Change…** (used at the next start; **Copy my data** puts your current data there when the folder is empty; **Default** goes back to `.postfx`).
+
+Several PostFX windows can use the same data folder, on one computer or on several through a shared network folder. Each one saves only what it changed: when another window saved in the meantime, both versions are merged, and every window picks up the others' changes within a few seconds (open tabs of a changed request, folder or environment are refreshed). Two windows can edit different requests, or different fields of the same request, without losing anything; when both changed the same value, the one saving last keeps its version and the status bar says so. The active environment and the open tabs stay per window.
+
 ## A first request in 30 seconds
 1. Click **New request** (Ctrl+T), type a URL such as `https://postman-echo.com/get?hello=world` and press **Send** (Ctrl+Enter).
 2. The response appears below: status, time, size, body (Pretty, Raw or Tree), headers and test results.
@@ -52,7 +60,17 @@ Key/value tables have a **Bulk edit** toggle: one `key: value` per line, prefix 
 ## Response
 The response pane shows the status, time and size, then the tabs **Body** (Pretty: indented JSON or XML; Raw: as received; Tree: JSON tree), **Headers**, **Test Results**, **Console** and **Request** (what was actually sent).
 
+**Save as example** (above the response) keeps the response with the request: give it a name, it appears in the **Examples** tab.
+
 After each send PostFX shows the **response body**. Choose another tab in **Settings › After sending, show**: Test results, Console, Headers, **Automatic** (jumps to the Console when a script fails and to Test Results when a test fails, otherwise the body) or **Keep the last selected tab**. The tab titles always show the test counts (for example "Test Results (3/4)" in red when one fails), so failures stay visible.
+
+## Response examples
+The **Examples** tab of a request keeps saved responses (Postman calls them examples): what the API answers, with a name, the status, the Content-Type and the body. They document the API and appear in the test documents (see **Test document**).
+- **Save as example** above a response saves it (status, body and the headers that describe it: Content-Type, Location, `X-…`).
+- In the **Runner**, right-click a request in the results > **Save response as example…** keeps the response it got in that run.
+- In the collection tree, right-click a request > **Save last response as example…** keeps the last response it received in this session (from Send or a run).
+- **+ Add example** writes one by hand; every field can be edited, **Beautify** indents a JSON or XML body, **Delete** removes the selected example.
+- Postman collections keep their examples on import and export; OpenAPI imports create one example per documented response (from its example, or generated from its schema); PostFX files keep them.
 
 ## Code generation
 **</> Code** (or right-click a request > **Code**) shows the code sending the request with an HTTP client: **cURL** (bash or Windows cmd), **PowerShell**, **Wget**, **HTTPie**, **Python** (requests), **JavaScript** (fetch), **Java** (HttpClient) or the **raw HTTP** message. Every variable is replaced by its value (choose the environment in **Values from**), path variables and the auth of the request (or the one inherited from its folder / collection) are applied, so the code can be pasted in a terminal as it is. Variables without a value are listed under the code. The chosen client is remembered. Other tabs: a Java (JUnit + REST Assured) test and the Postman JSON of the request.
@@ -141,6 +159,8 @@ Generated at each send: `{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$is
 
 ## Environments
 Create environments (Dev, Staging, Prod…) with the same variable names and switch between them with the selector. Double-click an environment in the list to make it active. Values changed by scripts and extractors are written back to the environment.
+
+Importing an environment whose name already exists (ignoring case) **merges** it into that environment instead of creating a second one: new variables are added, existing ones take the imported value, and variables that are only in PostFX are kept. An empty imported value does not erase a value already set (exports often leave secrets empty). The import summary lists what was added and updated.
 
 # Checks and extractors
 Checks and extractors let you build tests and request chains **without writing code**.
@@ -353,11 +373,19 @@ if (pm.response.json().state !== "DONE") {
 # Import
 **File > Import** (Ctrl+I) accepts files, **Import from text / link** accepts pasted content or a URL. The format is detected automatically:
 - **PostFX** collection (`*.postfx.json`, with its environments if they were exported with it)
-- **Postman** collection v2.0 / v2.1, environment, globals
+- **Postman** collection v2.0 / v2.1, environment, globals (an environment with an existing name is merged into it, see Environments)
 - **OpenAPI 3.x** and **Swagger 2.0**, JSON or YAML
 - **Insomnia** v4 export
 - **HAR** (browser / proxy recording)
 - **cURL** command (also by pasting it into the URL field)
+
+## Importing a collection again
+When an imported collection has the name of an existing one (ignoring case), PostFX asks what to do:
+- **Merge** updates the existing collection, e.g. with a new version of a Postman collection or an OpenAPI document. Folders match by name; requests match by name, or by method and URL, in the same folder. A matched request takes the method, URL, body, auth, description and scripts of the import; its headers, path variables and parameters are merged by name; imported checks, extractors and response examples are added to yours (an example with the same name is replaced). What the import leaves empty (no body, inherited auth, no script, an empty variable value) keeps your value. New folders and requests are added, and the ones that are not in the import are kept. Collection variables are merged like environment variables.
+- **Keep both** adds the import as a second collection.
+- **Skip** does not import this collection.
+
+The import summary says how many requests were added and updated. Open tabs of the merged collection are closed first.
 
 ## OpenAPI import
 - One request per operation, grouped in folders by tag.
@@ -389,31 +417,34 @@ Right-click a collection or folder > **Export as Java tests**. PostFX generates 
 
 The **</> Code** button of a request shows the Java code for a single request.
 
-## Markdown test document
-Right-click a collection or folder > **Export test document (Markdown)** (also in the File menu). The document is a readable test plan; by default it contains:
+## Test document
+Right-click a collection or folder > **Export test document** (also in the File menu). The document is a readable test plan, written as a **Word** document (`.docx`), **Markdown** (`.md`) or **plain text** (`.txt`); by default it contains:
 - a summary table: test case ID, request, method, endpoint and expected result;
 - the configuration: variables (secrets masked), authentication, scripts run for every request;
 - one test case per request: description, method, URL (and the URL resolved with the chosen environment), path variables, query parameters, headers, body, setup script;
 - **expected results**: every enabled check and the name of every `pm.test` of the test script, as a checklist;
+- **response examples**: the examples saved with the request, otherwise the last response received (Send or Runner), with the status, the Content-Type and the body (indented; long bodies are shortened, images and PDF are not printed);
 - the values passed to the next test cases (extractors), so the chain is documented;
 - optionally a Pass / Fail line per test case for manual testing.
 
-The export window chooses what goes into the document, with a **live preview** of the Markdown on the right:
+The export window chooses what goes into the document, with a **live preview** on the right:
+- **Format**: **Word** (headings in the navigation pane, tables with a header row repeated on each page, shaded code, check boxes, links from the summary to each test case, numbered A4 pages), **Markdown** (for GitHub, GitLab, wikis) or **Plain text** (underlined headings, tables drawn with `+-|`, wrapped at 100 characters). The preview shows the Markdown the Word document is laid out from, or the text itself.
 - **Variables from**: the environment used to resolve URLs and listed in the configuration.
-- **Sections**: summary table, configuration, descriptions, request details (URL, authentication, query parameters, headers), request bodies, scripts, expected results, values passed to the next test cases, check boxes and result line. The choice is kept for the next export.
+- **Sections**: summary table, configuration, descriptions, request details (URL, authentication, query parameters, headers), request bodies, scripts, expected results, response examples, values passed to the next test cases, check boxes and result line. The choice is kept for the next export.
 - **Test cases**: untick folders or requests to leave them out; test case IDs are numbered over the requests that remain, folders without any request are left out.
 
-- **HTTP client code**: adds to each test case the code sending the request with the client of your choice (cURL, PowerShell, Python…), every variable replaced by its value. **Hide secret values in the code** (on by default) shows secret variables, passwords, tokens and API key values as ••••••.
+- **HTTP client code**: adds to each test case the code sending the request with the client of your choice (cURL, PowerShell, Python…), every variable replaced by its value.
+- **Hide secret values** (on by default): secret variables, passwords, tokens and API key values in the code, and the values of response fields such as `access_token`, `refresh_token` or `password`, are shown as ••••••.
 
 **All** / **None** tick or untick every test case. To document a single request, right-click it in the sidebar > **Test document for this request**: the same window opens with only this request ticked (tick more if needed).
 
-**Copy** puts the Markdown on the clipboard, **Save…** writes the `.md` file.
+**Copy** puts the preview on the clipboard, **Save…** writes the file in the chosen format and offers to **Open** it.
 
 Literal passwords, tokens and secrets are never written; `{{variable}}` references are shown instead.
 
-After a run, **Runner › Export results › Markdown test report** writes the same document with the actual results: ✅ / ❌ per expected result with the failure message, status, response time and a run summary.
+After a run, **Runner › Export results › Test report** writes the same document with the actual results: ✅ / ❌ per expected result with the failure message, status, response time, the response received in the run (when the request has no saved example) and a run summary.
 
-Command line: `postfx-cli export-md collection.json -o tests.md -e env.json`, or `--reporter-md report.md` on `run`. `--sections summary,details,expected` keeps only the listed sections (`summary`, `configuration`, `descriptions`, `details`, `bodies`, `code`, `scripts`, `expected`, `extracted`, `checklist`), `--request "Get user"` (repeatable) keeps only the named requests, `--client curl|curl-windows|powershell|wget|httpie|python|fetch|java|http` adds the client code (`--show-secrets` to show secret values).
+Command line: `postfx-cli export-doc collection.json -o tests.docx -e env.json` (the extension of `-o` chooses Word, Markdown or text; `--format docx|md|txt` to choose otherwise; `export-md` is the same command), or `--reporter-doc report.docx` on `run`. `--sections summary,details,expected` keeps only the listed sections (`summary`, `configuration`, `descriptions`, `details`, `bodies`, `code`, `scripts`, `expected`, `examples`, `extracted`, `checklist`), `--request "Get user"` (repeatable) keeps only the named requests, `--client curl|curl-windows|powershell|wget|httpie|python|fetch|java|http` adds the client code (`--show-secrets` to show secret values).
 
 # Command line
 The same jar runs collections headless, e.g. in CI:
@@ -424,8 +455,8 @@ java -jar postfx.jar run collection.json -d data.csv --folder "Smoke tests" --ba
 java -jar postfx.jar convert openapi.yaml -o api.postman_collection.json
 java -jar postfx.jar convert api.postman_collection.json -o api.postfx.json --to postfx
 java -jar postfx.jar export-java collection.json -o ./api-tests --package com.acme.tests
-java -jar postfx.jar export-md collection.json -o test-plan.md -e dev.postman_environment.json
-java -jar postfx.jar run collection.json --reporter-md test-report.md
+java -jar postfx.jar export-doc collection.json -o test-plan.docx -e dev.postman_environment.json
+java -jar postfx.jar run collection.json --reporter-doc test-report.docx
 ```
 The exit code is 0 when every test passed and 1 otherwise. Run `java -jar postfx.jar help` for all options.
 

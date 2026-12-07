@@ -86,8 +86,29 @@ public final class PostmanExporter {
         RequestItem r = (RequestItem) i;
         events(n, r.preRequestScript, ChecksCodec.testScriptForExport(r));
         n.set("request", request(r.request, r.description));
-        n.putArray("response");
+        ArrayNode responses = n.putArray("response");
+        for (io.postfx.model.ResponseExample e : r.examples) responses.add(example(r, e));
         return n;
+    }
+
+    /** A saved response in the Postman example format. */
+    static ObjectNode example(RequestItem r, io.postfx.model.ResponseExample e) {
+        ObjectNode o = JsonUtil.MAPPER.createObjectNode();
+        o.put("name", e.name == null || e.name.isBlank() ? e.statusLine() : e.name);
+        o.set("originalRequest", request(r.request, null));
+        o.put("status", e.statusText == null || e.statusText.isBlank() ? io.postfx.engine.HttpResult.reasonPhrase(e.status) : e.statusText);
+        o.put("code", e.status);
+        String ct = e.contentType();
+        o.put("_postman_previewlanguage", ct.contains("json") ? "json" : ct.contains("xml") ? "xml" : ct.contains("html") ? "html" : "text");
+        ArrayNode headers = o.putArray("header");
+        for (KeyValue h : e.headers) {
+            ObjectNode x = headers.addObject();
+            x.put("key", h.key);
+            x.put("value", h.value);
+        }
+        o.putArray("cookie");
+        o.put("body", e.body == null ? "" : e.body);
+        return o;
     }
 
     static ObjectNode request(Request r, String description) {

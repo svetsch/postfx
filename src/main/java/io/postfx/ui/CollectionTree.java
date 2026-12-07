@@ -241,13 +241,13 @@ public class CollectionTree extends BorderPane {
                 exportPostman.setOnAction(e -> Dialogs.exportPostman(ctx, c));
                 MenuItem exportJava = new MenuItem("Export as Java tests (JUnit + REST Assured)…");
                 exportJava.setOnAction(e -> Dialogs.exportJava(ctx, c, null));
-                MenuItem exportMd = new MenuItem("Export test document (Markdown)…");
+                MenuItem exportMd = new MenuItem("Export test document (Word, Markdown, text)…");
                 exportMd.setOnAction(e -> Dialogs.exportMarkdown(ctx, c, null, null));
                 m.getItems().addAll(new SeparatorMenuItem(), exportPostFx, exportPostman, exportJava, exportMd);
             } else {
                 MenuItem exportJava = new MenuItem("Export folder as Java tests…");
                 exportJava.setOnAction(e -> Dialogs.exportJava(ctx, ctx.collectionOf(f), f));
-                MenuItem exportMd = new MenuItem("Export folder test document (Markdown)…");
+                MenuItem exportMd = new MenuItem("Export folder test document (Word, Markdown, text)…");
                 exportMd.setOnAction(e -> Dialogs.exportMarkdown(ctx, ctx.collectionOf(f), f, null));
                 m.getItems().addAll(new SeparatorMenuItem(), exportJava, exportMd);
             }
@@ -256,9 +256,14 @@ public class CollectionTree extends BorderPane {
             open.setOnAction(e -> ctx.main().openRequest(r));
             MenuItem code = new MenuItem("Code (cURL, Wget, HTTPie, Python…)");
             code.setOnAction(e -> Dialogs.showCode(ctx, r));
-            MenuItem doc = new MenuItem("Test document for this request (Markdown)…");
+            MenuItem doc = new MenuItem("Test document for this request (Word, Markdown, text)…");
             doc.setOnAction(e -> MarkdownExportDialog.show(ctx, ctx.collectionOf(r), null, null, java.util.Set.of(r.id)));
-            m.getItems().addAll(open, code, doc, new SeparatorMenuItem());
+            io.postfx.engine.HttpResult last = ctx.lastResponses.get(r.id);
+            MenuItem example = new MenuItem("Save last response as example…");
+            example.setDisable(last == null || last.failed());
+            if (last != null && !last.failed()) example.setText("Save last response (" + last.status + ") as example…");
+            example.setOnAction(e -> ExamplesEditor.saveResponse(ctx, r, last));
+            m.getItems().addAll(open, code, doc, example, new SeparatorMenuItem());
         }
         MenuItem rename = new MenuItem("Rename (F2)");
         rename.setOnAction(e -> rename(item));

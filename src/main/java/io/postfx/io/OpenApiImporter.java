@@ -389,12 +389,61 @@ public final class OpenApiImporter {
             }
         }
 
+        responseExamples(r, op);
+
         // ---- auth
         Auth opAuth = authFor(op.get("security"), schemes);
         String opScheme = firstScheme(op.get("security"));
         // same scheme as the API default: inherit it (one shared OAuth token instead of one per request)
         if (opAuth != null && !(opScheme != null && opScheme.equals(firstScheme(root.get("security"))))) r.request.auth = opAuth;
         return r;
+    }
+
+    /** One saved response per documented status code with a body: its example, or one generated from its schema. */
+    private void responseExamples(RequestItem r, JsonNode op) {
+        Iterator<Map.Entry<String, JsonNode>> responses = op.path("responses").fields();
+        while (responses.hasNext()) {
+            Map.Entry<String, JsonNode> e = responses.next();
+            if (!e.getKey().matches("[0-9]{3}")) continue;
+            int code = Integer.parseInt(e.getKey());
+            JsonNode resp = deref(e.getValue());
+            String contentType = null;
+            JsonNode example = null;
+            JsonNode schema = null;
+            if (swagger2) {
+                List<String> produces = list(op.has("produces") ? op.get("produces") : root.get("produces"));
+                JsonNode examples = resp.path("examples");
+                if (examples.isObject() && examples.size() > 0) {
+                    contentType = examples.fieldNames().next();
+                    example = examples.get(contentType);
+                }
+                schema = resp.get("schema");
+                if (contentType == null && schema != null) contentType = produces.isEmpty() ? "application/json" : produces.get(0);
+            } else {
+                JsonNode content = resp.path("content");
+                Iterator<String> types = content.fieldNames();
+                while (types.hasNext()) {
+                    String t = types.next();
+                    if (contentType == null || t.contains("json") && !contentType.contains("json")) contentType = t;
+                }
+                if (contentType != null) {
+                    JsonNode media = content.get(contentType);
+                    example = mediaExample(media);
+                    schema = media.get("schema");
+                }
+            }
+            if (contentType == null) continue;
+            JsonNode body = example != null ? example : schema != null ? example(schema, 0, new HashSet<>()) : null;
+            if (body == null) continue;
+            String text = body.isTextual() ? body.asText() : contentType.contains("json") ? JsonUtil.toPrettyJson(body) : exampleText(body);
+            String description = resp.path("description").asText("").strip();
+            String reason = io.postfx.engine.HttpResult.reasonPhrase(code);
+            io.postfx.model.ResponseExample x = new io.postfx.model.ResponseExample(
+                    description.isEmpty() || description.length() > 80 || description.contains("\n") ? code + " " + reason : description,
+                    code, reason, text);
+            x.headers.add(new KeyValue("Content-Type", contentType));
+            r.examples.add(x);
+        }
     }
 
     private void setBody(RequestItem r, String contentType, JsonNode schema, JsonNode example) {

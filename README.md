@@ -15,9 +15,10 @@ An API client and test runner built with **Java 21 + OpenJFX**, compatible with 
 - **Runner (test chains)**: ordered selection, iterations, CSV/JSON data files, delay, stop on failure, `setNextRequest` loops; JUnit XML / JSON / text reports.
 - **Import**: Postman collection v2.0/v2.1, environments and globals, OpenAPI 3.x and Swagger 2.0 (JSON/YAML, from a file or a URL), Insomnia v4, HAR, cURL. OpenAPI imports generate example bodies, status checks and JSON schema tests.
 - **Code for HTTP clients**: cURL (bash / Windows), PowerShell, Wget, HTTPie, Python, JavaScript fetch, Java HttpClient and raw HTTP, with every variable replaced, also in test documents.
+- **Response examples**: save a response as an example of its request (or write one); kept in Postman, OpenAPI (from the documented responses) and PostFX files, shown in test documents.
 - **Variable auto-completion**: type `{{` (or Ctrl+Space) in any field to pick a variable, with its current value and scope.
 - **PostFX collection files** (`*.postfx.json`): export and import a collection exactly as PostFX keeps it (checks, extractors, scripts, auth, docs), optionally with environments; tokens and secret values can be removed.
-- **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **Markdown test documents** (test plan with expected results, or test report with actual results; choose the sections and test cases with a live preview).
+- **Export**: Postman v2.1 (checks are converted to script code and restored on re-import), **Java tests** (JUnit 5 + REST Assured, single class or complete Maven project) and **test documents** in **Word**, **Markdown** or **plain text** (test plan with expected results and response examples, or test report with actual results; choose the sections and test cases with a live preview).
 - **Command line** for CI, **help** window with a full guide, snippet library, example collection, light and dark themes, About box with version and commit.
 
 ## Screenshots
@@ -26,10 +27,12 @@ An API client and test runner built with **Java 21 + OpenJFX**, compatible with 
 |---|---|
 | ![Checks without code and their results](docs/screenshots/checks.png) | ![The runner chains the requests of a collection](docs/screenshots/runner.png) |
 | **No-code checks** on status, headers and JSON paths, next to scripted `pm.test`s | **Runner**: the whole collection as a test chain, with each request's details |
-| ![Variable auto-completion](docs/screenshots/completion.png) | ![Dark theme with the JSON response tree](docs/screenshots/dark.png) |
-| **Variable auto-completion** after `{{`, with each value and its scope | **Dark theme**; the response tree creates checks and extractors from a right-click |
-| ![HTTP client code with the variables replaced](docs/screenshots/code.png) | ![Markdown test document with a live preview](docs/screenshots/test-document.png) |
-| **Code for HTTP clients** (here Python), every variable replaced | **Test documents** in Markdown: choose the sections and test cases, live preview |
+| ![Response examples of a request](docs/screenshots/examples.png) | ![Variable auto-completion](docs/screenshots/completion.png) |
+| **Response examples**: "Save as example" keeps a response with its request | **Variable auto-completion** after `{{`, with each value and its scope |
+| ![HTTP client code with the variables replaced](docs/screenshots/code.png) | ![Dark theme with the JSON response tree](docs/screenshots/dark.png) |
+| **Code for HTTP clients** (here Python), every variable replaced | **Dark theme**; the response tree creates checks and extractors from a right-click |
+| ![Test document export with a live preview](docs/screenshots/test-document.png) | ![A test document opened in Word](docs/screenshots/word.png) |
+| **Test documents** in Word, Markdown or text: choose the sections and test cases | The **Word** document: summary linked to the test cases, response examples, checklists |
 
 ## Extractors
 
@@ -72,7 +75,7 @@ java -jar target/postfx-<version>.jar            # start the desktop application
 java -jar target/postfx-<version>.jar --version  # version, git commit, build date
 ```
 
-The workspace is stored in `~/.postfx/workspace.json` (override the folder with `-Dpostfx.home=...`).
+The workspace is stored in `~/.postfx/workspace.json`. Choose another data folder with `--data-dir <folder>`, the `POSTFX_HOME` environment variable or **Settings > Data folder**: several PostFX instances (on one computer or through a shared folder) can use the same folder, their changes are merged and picked up live.
 On first start an example collection and the "Public demo APIs" environment are created: open **Welcome › Open the examples** or press **F1** for the guide.
 
 ## Native executable
@@ -98,8 +101,8 @@ postfx-cli convert openapi.yaml -o api.postman_collection.json
 postfx-cli convert api.postman_collection.json -o api.postfx.json --to postfx   # PostFX collection file
 postfx-cli code collection.json --request "Get user" --client python -e dev.json   # code for an HTTP client
 postfx-cli export-java collection.json -o ./api-tests --package com.acme.tests -e dev.postman_environment.json
-postfx-cli export-md collection.json -o test-plan.md -e dev.postman_environment.json   # Markdown test document
-postfx-cli run collection.json --reporter-md test-report.md                         # with actual results
+postfx-cli export-doc collection.json -o test-plan.docx -e dev.postman_environment.json   # test document (.docx, .md or .txt)
+postfx-cli run collection.json --reporter-doc test-report.docx                           # with actual results
 postfx-cli --version
 ```
 
@@ -135,8 +138,8 @@ mvn exec:java -Dexec.classpathScope=test -Dexec.mainClass=io.postfx.Screenshots 
 To publish a release, set the version in `pom.xml`, add a section to `CHANGELOG.md`, then push a matching tag:
 
 ```bash
-git tag v0.9.0
-git push origin v0.9.0
+git tag v0.10.0
+git push origin v0.10.0
 ```
 
 The workflow checks that the tag matches the pom version and creates the GitHub Release with the release notes from the changelog and the Windows native archive (`postfx-<version>-windows-x64.zip`).

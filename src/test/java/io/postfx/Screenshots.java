@@ -213,6 +213,25 @@ public class Screenshots extends Application {
         createOrder.checks.add(new Check(CheckSource.JSON_PATH, "$.items[0].bookId", CheckOperator.EQUALS, "{{bookId}}"));
         createOrder.checks.add(new Check(CheckSource.JSON_PATH, "$.total", CheckOperator.GREATER_THAN, "0"));
         createOrder.extractors.add(new Extractor("orderId", ExtractSource.JSON_PATH, "$.id", VarScope.COLLECTION));
+        io.postfx.model.ResponseExample created = new io.postfx.model.ResponseExample("Order created", 201, "Created", """
+                {
+                  "id": "ord_7Q2XK9",
+                  "status": "pending",
+                  "items": [ { "bookId": 101, "quantity": 2, "unitPrice": 39.90 } ],
+                  "total": 79.80,
+                  "currency": "CHF"
+                }""");
+        created.headers.add(new KeyValue("Content-Type", "application/json"));
+        created.headers.add(new KeyValue("Location", "/orders/ord_7Q2XK9"));
+        createOrder.examples.add(created);
+        io.postfx.model.ResponseExample outOfStock = new io.postfx.model.ResponseExample("Book out of stock", 409, "Conflict",
+                """
+                {
+                  "error": "out_of_stock",
+                  "message": "Only 1 copy left"
+                }""");
+        outOfStock.headers.add(new KeyValue("Content-Type", "application/json"));
+        createOrder.examples.add(outOfStock);
         createOrder.testScript = """
                 pm.test("total is quantity × unit price", () => {
                     const o = pm.response.json();
@@ -309,6 +328,11 @@ public class Screenshots extends Application {
         step(t += 500, () -> Dialogs.showCode(ctx, createOrder));
         step(t += 700, () -> resize("Code: ", 1060, 600));
         step(t += 1500, () -> snapWindow("Code: ", "code.png"));
+        // response examples of a request
+        step(t += 300, () -> closeWindow("Code: "));
+        step(t += 300, () -> w.openRequest(createOrder));
+        step(t += 500, () -> selectTab(scene, "Examples"));
+        step(t += 1000, () -> snap(scene, "examples.png"));
         step(t += 300, () -> closeWindow("Code: "));
         // 6. test document export
         step(t += 500, () -> Dialogs.exportMarkdown(ctx, bookstore, null, null));
@@ -316,7 +340,23 @@ public class Screenshots extends Application {
             resize("Export test document", 1360, 820);
             tickCode("Export test document");
         });
-        step(t += 2000, () -> snapWindow("Export test document", "test-document.png"));
+        step(t += 2000, () -> {
+            snapWindow("Export test document", "test-document.png");
+            // the same document in Word, to open by hand for the README picture of a Word test document
+            try {
+                io.postfx.io.MarkdownExporter.Options o = new io.postfx.io.MarkdownExporter.Options();
+                o.environment = ctx.activeEnvironment.get();
+                o.globals = ctx.workspace.globals;
+                o.lastResponses = new java.util.HashMap<>(ctx.lastResponses);
+                o.checklist = true;
+                Path docx = Path.of("target", "Bookstore API - test document.docx");
+                Files.write(docx, io.postfx.io.DocumentFormat.WORD.render(io.postfx.io.MarkdownExporter.generate(bookstore, null, o),
+                        "Bookstore API - test document"));
+                System.out.println("wrote " + docx.toAbsolutePath());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
         step(t += 300, () -> closeWindow("Export test document"));
         // 7. variable completion
         step(t += 500, () -> w.openRequest(getOrder));

@@ -1,7 +1,9 @@
 package io.postfx.io;
 
 import io.postfx.BuildInfo;
+import io.postfx.engine.BodyKind;
 import io.postfx.engine.ExecutionResult;
+import io.postfx.engine.HttpResult;
 import io.postfx.engine.JsonUtil;
 import io.postfx.engine.RequestPreparer;
 import io.postfx.engine.RunReport;
@@ -21,6 +23,7 @@ import io.postfx.model.Items;
 import io.postfx.model.KeyValue;
 import io.postfx.model.OAuth2;
 import io.postfx.model.RequestItem;
+import io.postfx.model.ResponseExample;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -69,8 +72,15 @@ public final class MarkdownExporter {
         public boolean clientCode;
         /** The client of {@link #clientCode}. */
         public HttpClientCode.Client client = HttpClientCode.Client.CURL;
-        /** In the client code, secret variables and auth credentials are shown as ••••••. */
+        /** Secret variables and auth credentials in the client code, and token or password fields of responses, are shown as ••••••. */
         public boolean maskSecrets = true;
+        /**
+         * The saved response examples of each request; without one, the response of the run (test report) or the last
+         * response received ({@link #lastResponses}).
+         */
+        public boolean responseExamples = true;
+        /** The last response of each request by request id (from Send or the Runner); may be null. */
+        public Map<String, HttpResult> lastResponses;
         /** Ids of the requests to document; null for all of them. Folders without a selected request are left out. */
         public Set<String> requestIds;
 
@@ -223,6 +233,7 @@ public final class MarkdownExporter {
 
         // ---- expected results
         if (o.expectedResults) expectedResults(md, r, o);
+        if (o.responseExamples) responseExamples(md, r, o);
         if (o.includeScripts) script(md, "Test script", r.testScript);
 
         List<Extractor> extractors = !o.extractedValues ? List.of()
@@ -240,7 +251,8 @@ public final class MarkdownExporter {
         if (o.report != null) {
             actualResult(md, o.report, r);
         } else if (o.checklist) {
-            md.append("**Result:** ☐ Pass ☐ Fail  \n**Tested by / date:** \n**Notes:** \n\n");
+            // two spaces end each line: Markdown line breaks, one field per line
+            md.append("**Result:** ☐ Pass ☐ Fail  \n**Tested by / date:**  \n**Notes:**\n\n");
         }
         md.append("---\n\n");
     }
@@ -295,6 +307,81 @@ public final class MarkdownExporter {
         if (lines.isEmpty()) lines.add((o.checklist && o.report == null ? "- [ ] " : "- ") + "The request succeeds (no assertion defined)");
         lines.forEach(l -> md.append(l).append('\n'));
         md.append('\n');
+    }
+
+    /** Longest response body shown, in lines and characters. */
+    static final int MAX_BODY_LINES = 60;
+    static final int MAX_BODY_CHARS = 6000;
+    /** A JSON field whose name says it holds a secret, with its string value. */
+    private static final Pattern SECRET_FIELD = Pattern.compile(
+            "(\"[\\w.-]*(?i:token|password|passwd|secret|api_?key|credential)[\\w.-]*\"\\s*:\\s*)\"(?:[^\"\\\\]|\\\\.)*\"");
+
+    private static void responseExamples(StringBuilder md, RequestItem r, Options o) {
+        if (!r.examples.isEmpty()) {
+            for (ResponseExample e : r.examples) {
+                String name = e.name == null || e.name.isBlank() ? e.statusLine() : e.name;
+                md.append("**Response example: ").append(text(name)).append("**\n\n");
+                responseBody(md, e.statusLine(), e.contentType(), e.body, null, o);
+            }
+            return;
+        }
+        HttpResult res = null;
+        String title = null;
+        if (o.report != null) {
+            res = o.report.results.stream().filter(x -> r.id.equals(x.requestId) && x.response != null && !x.response.failed())
+                    .map(x -> x.response).reduce((a, b) -> b).orElse(null);
+            title = "Response received in the run";
+        } else if (o.lastResponses != null) {
+            res = o.lastResponses.get(r.id);
+            title = "Last response received";
+        }
+        if (res == null || res.failed()) return;
+        md.append("**").append(title).append("**\n\n");
+        BodyKind kind = BodyKind.of(res);
+        responseBody(md, res.status + " " + res.statusText, res.contentType(), kind.isBinary() ? null : res.body,
+                kind.isBinary() ? (res.contentType().isBlank() ? kind.name().toLowerCase() : res.contentType()) + ", " + res.size() + " bytes" : null, o);
+    }
+
+    /** Status, content type and body (pretty printed, shortened, secrets hidden); {@code binary} describes a body not shown. */
+    private static void responseBody(StringBuilder md, String status, String contentType, String body, String binary, Options o) {
+        String ct = contentType == null ? "" : contentType.replaceFirst(";.*$", "").strip();
+        md.append("Status `").append(cell(status.strip())).append('`');
+        if (!ct.isEmpty()) md.append(" · Content-Type `").append(cell(ct)).append('`');
+        md.append("\n\n");
+        if (binary == null && (ct.startsWith("image/") && !ct.contains("svg") || ct.equals("application/pdf"))) binary = ct;
+        if (binary != null) {
+            md.append("_Binary content (").append(text(binary)).append("), not shown._\n\n");
+            return;
+        }
+        if (body == null || body.isBlank()) {
+            md.append("_Empty body._\n\n");
+            return;
+        }
+        String pretty = io.postfx.engine.XmlUtil.prettyBody(body, ct);
+        if (o.maskSecrets) pretty = maskSecretFields(pretty);
+        List<String> lines = pretty.lines().toList();
+        int shown = 0, chars = 0;
+        while (shown < lines.size() && shown < MAX_BODY_LINES && chars + lines.get(shown).length() <= MAX_BODY_CHARS) {
+            chars += lines.get(shown++).length() + 1;
+        }
+        if (shown == 0) shown = 1;
+        String start = pretty.stripLeading();
+        String lang = ct.contains("json") || start.startsWith("{") || start.startsWith("[") ? "json"
+                : ct.contains("html") ? "html" : ct.contains("xml") || start.startsWith("<") ? "xml" : "";
+        String content = String.join("\n", lines.subList(0, shown));
+        if (content.length() > MAX_BODY_CHARS) content = content.substring(0, MAX_BODY_CHARS) + "…";
+        md.append(fence(content, lang)).append('\n');
+        if (shown < lines.size()) md.append("_Shortened: ").append(lines.size() - shown).append(" more lines._\n\n");
+    }
+
+    /** Replaces the values of JSON fields such as "access_token" or "password" by ••••••, not "token_type" or "expires_in". */
+    static String maskSecretFields(String json) {
+        return SECRET_FIELD.matcher(json).replaceAll(m -> {
+            String key = m.group(1).replaceFirst("\"\\s*:\\s*$", "").toLowerCase();
+            boolean notSecret = key.endsWith("type") || key.contains("expires") || key.endsWith("url") || key.endsWith("uri")
+                    || key.endsWith("endpoint") || key.endsWith("hint");
+            return Matcher.quoteReplacement(notSecret ? m.group() : m.group(1) + "\"" + MASK + "\"");
+        });
     }
 
     private static String expectedLine(String name, String origin, List<TestResult> actual, Options o) {

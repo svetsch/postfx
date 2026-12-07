@@ -90,6 +90,8 @@ public class RequestEditor extends BorderPane {
     private final Tab testsTab = new Tab("Tests");
     private final Tab checksTab = new Tab("Checks");
     private final Tab extractTab = new Tab("Extract");
+    private final Tab examplesTab = new Tab("Examples");
+    private final ExamplesEditor examples = new ExamplesEditor();
     private final List<KeyValue> paramRows = new ArrayList<>();
     private boolean syncing;
     private final AtomicReference<CompletableFuture<HttpResult>> inFlight = new AtomicReference<>();
@@ -112,6 +114,7 @@ public class RequestEditor extends BorderPane {
         response.setOnAddCheck(this::addCheckFromResponse);
         response.setOnExtract(this::extractFromResponse);
         response.setOpener(ctx::openBrowser);
+        response.setOnSaveExample(this::saveExample);
         ctx.activeEnvironment.addListener((o, a, b) -> updateResolved());
         ctx.onEnvironmentsChanged(this::updateResolved);
     }
@@ -207,10 +210,11 @@ public class RequestEditor extends BorderPane {
         testsTab.setContent(tests);
         checksTab.setContent(checks);
         extractTab.setContent(extractors);
+        examplesTab.setContent(examples);
         docs.setPromptText("Describe what this request does (Markdown/plain text).");
         docs.setWrapText(true);
         requestTabs.getTabs().addAll(paramsTab, new Tab("Auth", auth), headersTab, bodyTab, preTab, testsTab, checksTab, extractTab,
-                new Tab("Docs", docs));
+                examplesTab, new Tab("Docs", docs));
         requestTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
     }
 
@@ -243,6 +247,7 @@ public class RequestEditor extends BorderPane {
         checks.setChecks(item.checks);
         extractors.setExtractors(item.extractors);
         extractors.setResponseSource(() -> ctx.lastResponses.get(item.id), this::currentVariables);
+        examples.setExamples(item.examples);
         docs.setText(item.description == null ? "" : item.description);
         updateTitle();
         updateBadges();
@@ -307,6 +312,10 @@ public class RequestEditor extends BorderPane {
             changed();
         });
         extractors.setOnChange(() -> {
+            updateBadges();
+            changed();
+        });
+        examples.setOnChange(() -> {
             updateBadges();
             changed();
         });
@@ -394,6 +403,7 @@ public class RequestEditor extends BorderPane {
         testsTab.setText(item.testScript == null || item.testScript.isBlank() ? "Tests" : "Tests •");
         badge(checksTab, "Checks", item.checks.size());
         badge(extractTab, "Extract", item.extractors.size());
+        badge(examplesTab, "Examples", item.examples.size());
     }
 
     private static void badge(Tab t, String label, int count) {
@@ -458,6 +468,21 @@ public class RequestEditor extends BorderPane {
     }
 
     // ------------------------------------------------------------------ actions
+
+    /** "Save as example" of the response: asks for a name, keeps the response with the request and shows it. */
+    private void saveExample(HttpResult res) {
+        ExamplesEditor.askName(item, res).ifPresent(name -> {
+            addExample(ExamplesEditor.fromResponse(name, res));
+            ctx.status.set("Response saved as example “" + name + "”"
+                    + (ctx.collectionOf(item) == null ? " (save the request to keep it)" : ""));
+        });
+    }
+
+    /** Adds an example to the request and shows it in the Examples tab. */
+    public void addExample(io.postfx.model.ResponseExample x) {
+        examples.addExample(x);
+        requestTabs.getSelectionModel().select(examplesTab);
+    }
 
     public void save() {
         if (ctx.collectionOf(item) == null) {

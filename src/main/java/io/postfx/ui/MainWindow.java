@@ -136,7 +136,7 @@ public class MainWindow {
         MenuItem expPostman = item("Export collection (Postman v2.1)…", null, () -> withCollection(c -> Dialogs.exportPostman(ctx, c)));
         MenuItem expJava = item("Export collection as Java tests…", null, () -> withCollection(c -> Dialogs.exportJava(ctx, c, null)));
         MenuItem expGlobals = item("Export globals (Postman)…", null, () -> Dialogs.exportGlobals(ctx));
-        MenuItem expMd = item("Export test document (Markdown)…", null, () -> withCollection(c -> Dialogs.exportMarkdown(ctx, c, null, null)));
+        MenuItem expMd = item("Export test document (Word, Markdown, text)…", null, () -> withCollection(c -> Dialogs.exportMarkdown(ctx, c, null, null)));
         MenuItem save = item("Save", "Ctrl+S", this::saveCurrent);
         MenuItem settings = item("Settings…", null, () -> Dialogs.settings(ctx));
         MenuItem exit = item("Exit", null, () -> {
@@ -455,6 +455,12 @@ public class MainWindow {
         return tab;
     }
 
+    /** The editor of the request when its tab is open, else null. */
+    public RequestEditor editorOf(RequestItem item) {
+        Tab t = open.get(item);
+        return t != null && t.getContent() instanceof RequestEditor re ? re : null;
+    }
+
     public void openRequest(RequestItem item) {
         Tab existing = open.get(item);
         if (existing != null) {
@@ -521,6 +527,38 @@ public class MainWindow {
                 editors.getTabs().remove(t);
             }
         }
+    }
+
+    /** Rebuilds the editors of what another PostFX instance changed and closes those of what it removed. */
+    public void applyExternalChanges(io.postfx.io.WorkspaceSync.Changes ch) {
+        for (Object removed : ch.removed) closeEditorsOf(removed);
+        for (Map.Entry<Object, Tab> e : List.copyOf(open.entrySet())) {
+            if (!ch.changed.contains(e.getKey())) continue;
+            Tab tab = e.getValue();
+            Node fresh;
+            StringProperty title;
+            if (tab.getContent() instanceof RequestEditor re) {
+                RequestEditor ed = new RequestEditor(ctx, re.item());
+                installReloader(tab, ed);
+                fresh = ed;
+                title = ed.titleProperty();
+            } else if (e.getKey() instanceof Folder f && tab.getContent() instanceof FolderEditor) {
+                FolderEditor ed = new FolderEditor(ctx, f);
+                fresh = ed;
+                title = ed.titleProperty();
+            } else if (e.getKey() instanceof Environment env && tab.getContent() instanceof EnvironmentEditor) {
+                EnvironmentEditor ed = new EnvironmentEditor(ctx, env);
+                fresh = ed;
+                title = ed.titleProperty();
+            } else {
+                continue;
+            }
+            tab.textProperty().unbind();
+            tab.setContent(fresh);
+            tab.textProperty().bind(title);
+        }
+        refreshTabTitles();
+        if (ch.settings) setDark(ctx.workspace.settings.darkTheme);
     }
 
     public void refreshTabTitles() {
@@ -780,6 +818,27 @@ public class MainWindow {
     }
 
     private void apply(ImportResult r) {
+        // a collection that already exists (same id or name) can be updated rather than duplicated
+        for (java.util.Iterator<Collection> it = r.collections.iterator(); it.hasNext(); ) {
+            Collection in = it.next();
+            Collection target = io.postfx.io.CollectionMerge.find(ctx.workspace.collections, in);
+            if (target == null) continue;
+            int choice = Dialogs.choose("The collection “" + target.name + "” already exists",
+                    "Merge updates its requests with the imported ones (same folder and name, or same method and URL), "
+                            + "adds the new ones and keeps everything else: your checks, extractors, examples and the requests "
+                            + "that are not in the import.\n\nKeep both adds the import as a second collection.",
+                    "Merge", "Keep both", "Skip");
+            if (choice == 0) {
+                closeEditorsOf(target); // their editors hold the objects the merge replaces
+                r.mergedCollections.add(io.postfx.io.CollectionMerge.merge(target, in, ctx.workspace.collections));
+                it.remove();
+            } else if (choice != 1) {
+                it.remove();
+                r.warnings.add("Collection " + in.name + " not imported");
+            }
+        }
+        // an environment that already exists (same id or name) is updated rather than duplicated
+        r.mergedEnvironments.addAll(io.postfx.io.EnvironmentMerge.merge(ctx.workspace.environments, r.environments));
         // a PostFX file imported twice (or exported from this workspace) would bring the same ids again
         java.util.Set<String> used = new java.util.HashSet<>();
         for (Collection c : ctx.workspace.collections) io.postfx.io.PostFxFormat.collectIds(c, used);
@@ -793,14 +852,16 @@ public class MainWindow {
         }
         ctx.fireTreeChanged();
         ctx.fireEnvironmentsChanged();
-        if (!r.collections.isEmpty()) {
-            Collection c = r.collections.get(0);
+        if (!r.collections.isEmpty() || !r.mergedCollections.isEmpty()) {
+            Collection c = r.collections.isEmpty() ? r.mergedCollections.get(0).target() : r.collections.get(0);
             tree.select(c);
             openFolder(c);
             List<RequestItem> reqs = Items.flatten(c);
             if (reqs.size() == 1) openRequest(reqs.get(0));
         } else if (!r.environments.isEmpty()) {
             openEnvironment(r.environments.get(0));
+        } else if (!r.mergedEnvironments.isEmpty()) {
+            openEnvironment(r.mergedEnvironments.get(0).target());
         }
         ctx.status.set("Imported " + r.summary());
     }

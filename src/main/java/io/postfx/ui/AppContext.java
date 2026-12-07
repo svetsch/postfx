@@ -116,14 +116,66 @@ public class AppContext {
     public void saveNow() {
         autosave.stop();
         try {
-            store.save(workspace);
+            io.postfx.io.WorkspaceStore.SaveResult r = store.save(workspace);
             saveState.set(SaveState.SAVED);
             saveDetail.set("All changes saved at " + java.time.LocalTime.now().withNano(0));
+            if (r.merged() != null) {
+                applyExternal(r.merged());
+                status.set(r.conflicts() == 0 ? "Saved, with the changes made meanwhile in another PostFX"
+                        : "Saved, with the changes made meanwhile in another PostFX (" + r.conflicts()
+                                + " value(s) changed on both sides: yours were kept)");
+            }
         } catch (Exception e) {
             saveState.set(SaveState.ERROR);
             saveDetail.set("Could not save the workspace: " + e.getMessage());
             status.set("Could not save workspace: " + e.getMessage());
         }
+    }
+
+    // ------------------------------------------------------------------ sharing the data folder
+
+    private java.util.concurrent.ScheduledExecutorService watcher;
+
+    /** Checks every 2 seconds whether another PostFX instance changed the workspace file, and merges its changes. */
+    public void watchWorkspaceFile() {
+        if (watcher != null) return;
+        watcher = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "postfx-workspace-watch");
+            t.setDaemon(true);
+            return t;
+        });
+        watcher.scheduleWithFixedDelay(() -> {
+            try {
+                io.postfx.io.WorkspaceStore.External ext = store.readIfChanged();
+                if (ext != null) Platform.runLater(() -> mergeExternal(ext));
+            } catch (Exception e) {
+                // a file being written or a share that is briefly unreachable: try again at the next check
+            }
+        }, 2, 2, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private void mergeExternal(io.postfx.io.WorkspaceStore.External ext) {
+        try {
+            Workspace merged = store.mergeExternal(ext, workspace);
+            if (merged != null) {
+                applyExternal(merged);
+                status.set("Updated with the changes of another PostFX at " + java.time.LocalTime.now().withNano(0));
+            }
+        } catch (Exception e) {
+            status.set("Could not read the changes of another PostFX: " + e.getMessage());
+        }
+    }
+
+    /** Brings the workspace in memory to the merged version and refreshes the views, without saving again. */
+    private void applyExternal(Workspace merged) {
+        io.postfx.io.WorkspaceSync.Changes ch = io.postfx.io.WorkspaceSync.apply(workspace, merged);
+        if (ch.isEmpty()) return;
+        Environment active = activeEnvironment.get();
+        if (active != null && ch.removed.contains(active)) activeEnvironment.set(null);
+        if (ch.tree) treeListeners.forEach(Runnable::run);
+        if (ch.environments || ch.globals) environmentListeners.forEach(Runnable::run);
+        if (ch.history) historyListeners.forEach(Runnable::run);
+        if (main != null) main.applyExternalChanges(ch);
     }
 
     public void onTreeChanged(Runnable r) {
@@ -179,6 +231,7 @@ public class AppContext {
     }
 
     public void shutdown() {
+        if (watcher != null) watcher.shutdownNow();
         autosave.stop();
         saveNow();
         background.shutdownNow();

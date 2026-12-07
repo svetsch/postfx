@@ -68,6 +68,8 @@ public class ResponseView extends BorderPane {
     private final TabPane tabs = new TabPane();
     private final StackPane center = new StackPane();
     private HttpResult current;
+    private final Button saveExample = new Button("Save as example");
+    private java.util.function.Consumer<HttpResult> onSaveExample;
 
     public ResponseView() {
         getStyleClass().add("response-view");
@@ -105,7 +107,12 @@ public class ResponseView extends BorderPane {
         HBox.setHgrow(grow, Priority.ALWAYS);
         Label title = new Label("Response");
         title.getStyleClass().add("section-title");
-        HBox bar = new HBox(12, title, status, time, size, grow, copy, save);
+        saveExample.setTooltip(new Tooltip("Keep this response with the request (Examples tab): shown in test documents and exported to Postman"));
+        saveExample.setOnAction(e -> {
+            if (current != null && !current.failed() && onSaveExample != null) onSaveExample.accept(current);
+        });
+        showSaveExample(false);
+        HBox bar = new HBox(12, title, status, time, size, grow, saveExample, copy, save);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.getStyleClass().add("response-header");
         setTop(bar);
@@ -215,6 +222,18 @@ public class ResponseView extends BorderPane {
         media.setOpener(opener);
     }
 
+    /** Shows "Save as example" for successful responses; the action receives the response shown. */
+    public void setOnSaveExample(java.util.function.Consumer<HttpResult> action) {
+        this.onSaveExample = action;
+        showSaveExample(current != null && !current.failed());
+    }
+
+    private void showSaveExample(boolean show) {
+        boolean visible = show && onSaveExample != null;
+        saveExample.setVisible(visible);
+        saveExample.setManaged(visible);
+    }
+
     public void setOnAddCheck(BiConsumer<String, JsonNode> c) {
         tree.setOnAddCheck(c);
     }
@@ -232,6 +251,7 @@ public class ResponseView extends BorderPane {
         progress.setVisible(false);
         HttpResult res = r.response;
         current = res;
+        showSaveExample(res != null && !res.failed());
         status.getStyleClass().removeAll("s2", "s3", "s4", "s5", "serr");
         tests.getItems().setAll(r.tests);
         console.getItems().setAll(r.console);

@@ -14,6 +14,7 @@ import io.postfx.model.Item;
 import io.postfx.model.KeyValue;
 import io.postfx.model.Request;
 import io.postfx.model.RequestItem;
+import io.postfx.model.ResponseExample;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,7 +91,38 @@ public final class PostmanImporter {
                 default -> { }
             }
         }
+        for (JsonNode ex : n.path("response")) {
+            ResponseExample e = example(ex);
+            if (e != null) r.examples.add(e);
+        }
         return r;
+    }
+
+    /** A Postman example (saved response); null when it is not an object. */
+    static ResponseExample example(JsonNode ex) {
+        if (!ex.isObject()) return null;
+        ResponseExample e = new ResponseExample();
+        e.name = ex.path("name").asText("");
+        e.status = ex.path("code").asInt(0);
+        e.statusText = ex.path("status").asText("");
+        if (e.status == 0) e.status = 200;
+        if (e.statusText.isBlank()) e.statusText = io.postfx.engine.HttpResult.reasonPhrase(e.status);
+        for (JsonNode h : ex.path("header")) {
+            if (h.isObject() && h.hasNonNull("key")) e.headers.add(new KeyValue(h.path("key").asText(), text(h.get("value"))));
+        }
+        e.body = ex.hasNonNull("body") ? text(ex.get("body")) : "";
+        if (e.contentType().isEmpty()) {
+            String lang = ex.path("_postman_previewlanguage").asText("");
+            String ct = switch (lang) {
+                case "json" -> "application/json";
+                case "xml" -> "application/xml";
+                case "html" -> "text/html";
+                case "text" -> "text/plain";
+                default -> null;
+            };
+            if (ct != null) e.headers.add(new KeyValue("Content-Type", ct));
+        }
+        return e;
     }
 
     private static void readEvents(JsonNode events, Folder f) {

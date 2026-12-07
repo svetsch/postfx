@@ -44,6 +44,8 @@ public class PostFxApp extends Application {
         stage.setOnCloseRequest(e -> ctx.shutdown());
         stage.show();
         if (firstRun) ctx.saveNow();
+        // other PostFX instances may use the same data folder: pick up what they save
+        ctx.watchWorkspaceFile();
         if (loadError != null) {
             String msg = loadError;
             Platform.runLater(() -> {

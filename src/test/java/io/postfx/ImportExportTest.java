@@ -271,6 +271,88 @@ class ImportExportTest {
     }
 
     @Test
+    void importedEnvironmentMergesIntoTheOneWithTheSameName() throws Exception {
+        io.postfx.model.Environment dev = new io.postfx.model.Environment("Dev");
+        dev.values.add(new io.postfx.model.KeyValue("baseUrl", "http://old"));
+        dev.values.add(new io.postfx.model.KeyValue("token", "kept-secret"));
+        dev.values.add(new io.postfx.model.KeyValue("localOnly", "x"));
+        io.postfx.model.Environment prod = new io.postfx.model.Environment("Prod");
+        List<io.postfx.model.Environment> existing = new java.util.ArrayList<>(List.of(dev, prod));
+
+        ImportResult r = Importer.importText("""
+                {"name": " dev ", "values": [{"key": "baseUrl", "value": "http://new", "enabled": true},
+                  {"key": "token", "value": "", "enabled": true}, {"key": "userId", "value": "7", "enabled": true}],
+                 "_postman_variable_scope": "environment"}""", null);
+        r.mergedEnvironments.addAll(io.postfx.io.EnvironmentMerge.merge(existing, r.environments));
+
+        assertTrue(r.environments.isEmpty(), "nothing left to add");
+        assertEquals(2, existing.size());
+        assertEquals(List.of("baseUrl=http://new", "token=kept-secret", "localOnly=x", "userId=7"),
+                dev.values.stream().map(Object::toString).toList());
+        assertTrue(r.summary().contains("merged into environment Dev (1 new, 1 updated)"), r.summary());
+
+        // another name, or the same environment exported from this workspace (same id under a new name)
+        io.postfx.model.Environment staging = new io.postfx.model.Environment("Staging");
+        io.postfx.model.Environment renamed = new io.postfx.model.Environment("Production");
+        renamed.id = prod.id;
+        renamed.values.add(new io.postfx.model.KeyValue("baseUrl", "https://prod"));
+        List<io.postfx.model.Environment> incoming = new java.util.ArrayList<>(List.of(staging, renamed));
+        var merged = io.postfx.io.EnvironmentMerge.merge(existing, incoming);
+        assertEquals(List.of(staging), incoming);
+        assertEquals(1, merged.size());
+        assertEquals("https://prod", prod.values.get(0).value);
+    }
+
+    @Test
+    void importedCollectionMergesIntoTheOneWithTheSameName() {
+        Collection local = new Collection("Shop API");
+        local.variables.add(new io.postfx.model.KeyValue("baseUrl", "http://localhost:8080"));
+        Folder orders = new Folder("Orders");
+        RequestItem create = new RequestItem("Create order", "POST", "{{baseUrl}}/orders");
+        create.request.headers.add(new io.postfx.model.KeyValue("X-Trace", "on"));
+        create.checks.add(new io.postfx.model.Check(CheckSource.STATUS, "", CheckOperator.EQUALS, "201"));
+        create.examples.add(new io.postfx.model.ResponseExample("Created", 201, "Created", "{}"));
+        RequestItem mine = new RequestItem("My own request", "GET", "{{baseUrl}}/health");
+        RequestItem list = new RequestItem("List orders", "GET", "{{baseUrl}}/orders");
+        orders.items.addAll(List.of(create, list, mine));
+        local.items.add(orders);
+
+        Collection in = new Collection("shop api");
+        in.variables.add(new io.postfx.model.KeyValue("baseUrl", ""));
+        in.variables.add(new io.postfx.model.KeyValue("version", "2"));
+        Folder inOrders = new Folder("orders");
+        RequestItem inCreate = new RequestItem("Create order", "POST", "{{baseUrl}}/v2/orders");
+        inCreate.request.headers.add(new io.postfx.model.KeyValue("Content-Type", "application/json"));
+        inCreate.request.body.mode = BodyMode.RAW;
+        inCreate.request.body.raw = "{\"bookId\": 1}";
+        inCreate.examples.add(new io.postfx.model.ResponseExample("Out of stock", 409, "Conflict", "{}"));
+        RequestItem renamed = new RequestItem("Get all orders", "GET", "{{baseUrl}}/orders"); // same method and URL
+        renamed.description = "Lists the orders.";
+        RequestItem cancel = new RequestItem("Cancel order", "DELETE", "{{baseUrl}}/orders/:id");
+        inOrders.items.addAll(List.of(inCreate, renamed, cancel));
+        Folder books = new Folder("Books");
+        books.items.add(new RequestItem("List books", "GET", "{{baseUrl}}/books"));
+        in.items.addAll(List.of(inOrders, books));
+
+        Collection other = new Collection("Other");
+        assertSame(local, io.postfx.io.CollectionMerge.find(List.of(other, local), in));
+        assertNull(io.postfx.io.CollectionMerge.find(List.of(other), in));
+
+        var merged = io.postfx.io.CollectionMerge.merge(local, in, List.of(other, local));
+        assertEquals("Shop API (2 new requests, 2 updated)", merged.toString());
+        assertEquals(List.of("baseUrl=http://localhost:8080", "version=2"), local.variables.stream().map(Object::toString).toList());
+        assertEquals(List.of("Orders", "Books"), local.items.stream().map(i -> i.name).toList());
+        assertEquals(List.of("Create order", "List orders", "My own request", "Cancel order"), orders.items.stream().map(i -> i.name).toList());
+        assertEquals("{{baseUrl}}/v2/orders", create.request.url);
+        assertEquals(List.of("X-Trace", "Content-Type"), create.request.headers.stream().map(h -> h.key).toList());
+        assertEquals(BodyMode.RAW, create.request.body.mode);
+        assertEquals(1, create.checks.size(), "local checks kept");
+        assertEquals(List.of("Created", "Out of stock"), create.examples.stream().map(x -> x.name).toList());
+        assertEquals("Lists the orders.", list.description);
+        assertEquals("{{baseUrl}}/health", mine.request.url);
+    }
+
+    @Test
     void environmentsAndDataFiles(@TempDir Path dir) throws Exception {
         ImportResult r = Importer.importText("""
                 {"name": "Dev", "values": [{"key": "a", "value": "1", "enabled": true}, {"key": "b", "value": "2", "enabled": false}],
