@@ -280,7 +280,7 @@ final class MarkdownExportDialog {
             ButtonType open = new ButtonType("Open", javafx.scene.control.ButtonBar.ButtonData.OTHER);
             done.getButtonTypes().setAll(open, ButtonType.CLOSE);
             File written = f;
-            if (done.showAndWait().filter(b -> b == open).isPresent()) ctx.openBrowser(written.toURI().toString());
+            if (done.showAndWait().filter(b -> b == open).isPresent()) ctx.openFile(written.toPath());
         } catch (Exception e) {
             Dialogs.error("Export failed", e.getMessage());
         }

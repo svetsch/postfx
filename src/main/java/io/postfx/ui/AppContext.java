@@ -84,6 +84,10 @@ public class AppContext {
     public javafx.application.HostServices hostServices;
 
     public void openBrowser(String url) {
+        if (url != null && url.startsWith("file:")) {
+            openFile(java.nio.file.Path.of(java.net.URI.create(url)));
+            return;
+        }
         try {
             if (hostServices != null) {
                 hostServices.showDocument(url);
@@ -93,6 +97,34 @@ public class AppContext {
         } catch (Exception e) {
             status.set("Could not open the browser: " + e.getMessage());
         }
+    }
+
+    /**
+     * Opens a local file with the application the system associates with it (Word, a text editor…).
+     * Not with {@link #openBrowser}: the JavaFX host services launch a browser, which does nothing
+     * for some types such as .txt on Windows.
+     */
+    public void openFile(java.nio.file.Path file) {
+        java.io.File f = file.toAbsolutePath().toFile();
+        background.submit(() -> {
+            try {
+                if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                    java.awt.Desktop.getDesktop().open(f);
+                    return;
+                }
+            } catch (Exception e) {
+                // no application registered for the type, or no desktop support: try the system command below
+            }
+            String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+            java.util.List<String> cmd = os.contains("win") ? java.util.List.of("rundll32", "url.dll,FileProtocolHandler", f.getPath())
+                    : os.contains("mac") ? java.util.List.of("open", f.getPath())
+                    : java.util.List.of("xdg-open", f.getPath());
+            try {
+                new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            } catch (Exception e) {
+                Platform.runLater(() -> status.set("Could not open " + f + ": " + e.getMessage()));
+            }
+        });
     }
 
     void setMain(MainWindow main) {
