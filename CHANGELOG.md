@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **About box reworked**: the version reads as users expect, "0.10.0" for a release, "0.10.0 + 3 commits" for a build after that release, "0.11.0 (in development)" before the next one, with a **Release** / **Development build** / **Modified** badge and one sentence on how the build relates to the releases. Build, runtime and data folder details in sections, dates in local time, short commit (full one in the tooltip and in **Copy details**). Same wording in the window title and `postfx --version`
+- Fix: **Open** after exporting a test document now opens it with its application for every format (a text document opened nothing on Windows); also received PDFs and images opened from the response viewer
+
 ## 0.10.0
 - **Test documents in Word, Markdown or plain text**: the export window has a **Format** choice. Word documents have headings in the navigation pane, tables whose header row repeats on each page, shaded code blocks, check boxes, links from the summary to each test case and numbered A4 pages; plain text has underlined headings and tables drawn with `+-|`. **Open** after saving. Command line: `export-doc` (same as `export-md`) and `run --reporter-doc` (same as `--reporter-md`) choose the format by the file extension, or `--format docx|md|txt`
 - **Response examples**: **Save as example** above a response keeps it with the request, as does **Save response as example…** on a result of the Runner and **Save last response as example…** on a request of the collection tree; the new **Examples** tab lists them (name, status, Content-Type and body, all editable, **+ Add example**, **Beautify**, **Delete**). Postman examples are imported and exported, OpenAPI imports create one example per documented response (from its example or schema), PostFX files keep them

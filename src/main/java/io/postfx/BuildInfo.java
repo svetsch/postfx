@@ -97,29 +97,74 @@ public final class BuildInfo {
         return tagsAtCommit().contains("v" + version()) || (commitsSinceTag() == 0 && tagVersion().equals(version()));
     }
 
-    /**
-     * The version as shown to users: "0.8.1" for a release build, "0.8.1-dev (a1b2c3d)" for any other build, so a
-     * development build is never mistaken for the release of the same number.
-     */
-    public static String shortVersion() {
-        String c = commit();
-        if (c.equals("unknown") || isRelease()) return version();
-        return version() + "-dev (" + c + (dirty() ? ", modified" : "") + ")";
+    /** What kind of build this is. */
+    public enum Kind {
+        /** The commit tagged v{version}, without local changes. */
+        RELEASE("Release"),
+        /** Any other build from a git checkout. */
+        DEVELOPMENT("Development build"),
+        /** No git information (e.g. started from an IDE without Maven). */
+        UNKNOWN("Build");
+
+        public final String label;
+
+        Kind(String label) {
+            this.label = label;
+        }
     }
 
-    /** How this build relates to the releases (tags vX.Y.Z), or null when the git information is missing. */
-    public static String releaseStatus() {
-        if (commit().equals("unknown")) return null;
-        if (isRelease()) return "release " + version() + " (tag " + tag() + ")";
-        String local = dirty() ? ", with uncommitted changes" : "";
-        if (tag().isEmpty()) return "development build, no release yet" + local;
+    public static Kind kind() {
+        if (commit().equals("unknown")) return Kind.UNKNOWN;
+        return isRelease() ? Kind.RELEASE : Kind.DEVELOPMENT;
+    }
+
+    /**
+     * The version as shown to users, so that a development build is never mistaken for a release:
+     * "0.10.0" for a release, "0.10.0 + 3 commits" for a build after the release of the same
+     * version, "0.11.0 (in development)" when the project version is not released yet; with
+     * ", modified" when the build had uncommitted changes.
+     */
+    public static String shortVersion() {
+        if (kind() != Kind.DEVELOPMENT) return version();
         int n = commitsSinceTag();
-        if (n == 0 && !tagVersion().equals(version())) {
-            return "⚠ the commit is tagged " + tag() + " but the project version is " + version();
+        if (tagVersion().equals(version())) {
+            if (n > 0) return version() + " + " + plural(n, "commit") + (dirty() ? " (modified)" : "");
+            return version() + (dirty() ? " (modified)" : " (development build)");
         }
-        if (n == 0) return "release " + version() + local;
-        String after = n > 0 ? n + (n == 1 ? " commit" : " commits") + " after release " + tagVersion() : "after release " + tagVersion();
-        return "development build, " + after + local;
+        return version() + " (in development" + (dirty() ? ", modified" : "") + ")";
+    }
+
+    /** One sentence on how this build relates to the releases (tags vX.Y.Z), or null without git information. */
+    public static String releaseStatus() {
+        if (kind() == Kind.UNKNOWN) return null;
+        if (kind() == Kind.RELEASE) return "Official release " + version() + ", built from tag " + tag() + ".";
+        String local = dirty() ? ", with uncommitted changes" : "";
+        int n = commitsSinceTag();
+        if (tag().isEmpty()) return "Development build" + local + ". There is no release yet.";
+        if (n == 0 && !tagVersion().equals(version())) {
+            return "⚠ The commit is tagged " + tag() + " but the project version is " + version() + ".";
+        }
+        if (n == 0) return "Built from tag " + tag() + local + ": not the published release.";
+        String after = n > 0 ? plural(n, "commit") + " after release " + tagVersion() : "after release " + tagVersion();
+        if (tagVersion().equals(version())) return "Development build, " + after + local + ".";
+        return "Development build of version " + version() + " (not released yet), " + after + local + ".";
+    }
+
+    private static String plural(int n, String word) {
+        return n + " " + word + (n == 1 ? "" : "s");
+    }
+
+    /** "7 Dec 2026, 11:13" in the local time zone, or the raw value when it cannot be read. */
+    public static String localTime(String value) {
+        if (value == null || value.equals("unknown")) return "unknown";
+        String v = value.strip().replaceFirst(" UTC$", " +0000");
+        try {
+            java.time.ZonedDateTime t = java.time.ZonedDateTime.parse(v, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z"));
+            return t.withZoneSameInstant(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH));
+        } catch (Exception e) {
+            return value;
+        }
     }
 
     /** Compares dotted versions numerically ("0.10.0" &gt; "0.9.1"); a suffix such as "-SNAPSHOT" is ignored. */
@@ -145,17 +190,32 @@ public final class BuildInfo {
     /** All build and runtime details, in display order. */
     public static Map<String, String> details() {
         Map<String, String> m = new LinkedHashMap<>();
-        m.put("Version", version());
-        m.put("Commit", commit().equals("unknown") ? "unknown (not built from a git checkout)" : commitFull() + (dirty() ? "  (uncommitted changes)" : ""));
-        // CI builds of a tag are detached: the "branch" is then the commit id, which is not worth showing
-        if (!branch().equals(commitFull()) && !branch().equals("unknown") || commit().equals("unknown")) m.put("Branch", branch());
+        m.putAll(buildDetails());
+        m.putAll(runtimeDetails());
+        return m;
+    }
+
+    /** Version, release status, commit and dates. */
+    public static Map<String, String> buildDetails() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("Version", shortVersion());
         String release = releaseStatus();
-        if (release != null) m.put("Release", release);
-        m.put("Commit date", commitTime());
-        m.put("Build date", buildTime());
+        if (release != null) m.put("Build", release);
+        m.put("Commit", commit().equals("unknown") ? "unknown (not built from a git checkout)" : commitFull() + (dirty() ? " + uncommitted changes" : ""));
+        // CI builds of a tag are detached: the "branch" is then the commit id, which is not worth showing
+        if (!branch().equals(commitFull()) && !branch().equals("unknown")) m.put("Branch", branch());
+        m.put("Committed", localTime(commitTime()));
+        m.put("Built", localTime(buildTime()));
+        return m;
+    }
+
+    /** Java, JavaFX, JavaScript engine and operating system. */
+    public static Map<String, String> runtimeDetails() {
+        Map<String, String> m = new LinkedHashMap<>();
         m.put("Java", System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")");
         String fx = System.getProperty("javafx.runtime.version");
         if (fx != null) m.put("JavaFX", fx);
+        m.put("JavaScript", "GraalJS " + graalJsVersion());
         m.put("OS", System.getProperty("os.name") + " " + System.getProperty("os.version") + " (" + System.getProperty("os.arch") + ")");
         return m;
     }

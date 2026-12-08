@@ -33,11 +33,24 @@ class BuildInfoTest {
         } else if (BuildInfo.isRelease()) {
             assertEquals(BuildInfo.version(), shown, "a release shows exactly its version");
             assertTrue(BuildInfo.releaseStatus().contains("tag v" + BuildInfo.version()));
+            assertEquals(BuildInfo.Kind.RELEASE, BuildInfo.kind());
         } else {
-            assertTrue(shown.startsWith(BuildInfo.version() + "-dev ("), shown);
-            assertTrue(BuildInfo.releaseStatus().startsWith("development build") || BuildInfo.releaseStatus().startsWith("release "),
-                    BuildInfo.releaseStatus());
+            assertNotEquals(BuildInfo.version(), shown, "a development build is never shown as the bare version");
+            assertTrue(shown.startsWith(BuildInfo.version() + " "), shown);
+            assertTrue(shown.matches(".* \\+ \\d+ commits?( \\(modified\\))?|.*\\((modified|development build|in development.*)\\)"), shown);
+            String status = BuildInfo.releaseStatus();
+            assertTrue(status.startsWith("Development build") || status.startsWith("Built from tag") || status.startsWith("⚠"), status);
+            assertEquals(BuildInfo.Kind.DEVELOPMENT, BuildInfo.kind());
         }
+    }
+
+    @Test
+    void datesAreShownInLocalTime() {
+        String shown = BuildInfo.localTime("2026-12-07 10:38:52 UTC");
+        assertTrue(shown.matches("\\d{1,2} Dec 2026, \\d{2}:\\d{2}"), shown);
+        assertEquals(shown, BuildInfo.localTime("2026-12-07 11:38:52 +0100"));
+        assertEquals("unknown", BuildInfo.localTime("unknown"));
+        assertEquals("not a date", BuildInfo.localTime("not a date"));
     }
 
     @Test

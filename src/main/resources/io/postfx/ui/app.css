@@ -495,7 +495,12 @@
     -fx-effect: dropshadow(gaussian, -pfx-shadow, 18, 0, 0, 4);
 }
 .card-title { -fx-font-size: 14px; -fx-font-weight: bold; }
-.about-version { -fx-font-size: 15px; -fx-font-weight: bold; }
+.about-name { -fx-font-size: 26px; -fx-font-weight: bold; -fx-text-fill: -pfx-text; }
+.about-version { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -pfx-text; }
+.about-badge { -fx-font-size: 11px; -fx-font-weight: bold; -fx-text-fill: white; -fx-padding: 2 8 2 8; -fx-background-radius: 9; }
+.about-badge-release { -fx-background-color: -pfx-pass; }
+.about-badge-dev { -fx-background-color: -pfx-warn; }
+.about-badge-modified { -fx-background-color: -pfx-fail; }
 
 /* ------------------------------------------------------------------ dialogs */
 .dialog-pane { -fx-background-color: -pfx-surface; -fx-padding: 0; }

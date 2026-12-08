@@ -75,3 +75,6 @@
 .code-area-pfx .tag { -fx-fill: #7ee787; }
 
 .help-inline-code { -fx-fill: #ffa657; }
+
+/* About box: dark text on the light badge colors of the dark theme */
+.about-badge { -fx-text-fill: -pfx-surface; }
